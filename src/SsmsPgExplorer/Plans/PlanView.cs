@@ -24,6 +24,7 @@ namespace SsmsPgExplorer.Plans
         private readonly TextBox _text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
         private readonly TextBox _json = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
         private List<StatementPlan> _plans = new List<StatementPlan>();
+        private Button _togglePropsButton;
 
         private static string Pev2PathFile => Path.Combine(Model.ServerStore.Folder, "pev2-path.txt");
 
@@ -54,10 +55,44 @@ namespace SsmsPgExplorer.Plans
             propsPanel.Controls.Add(_props);
             propsPanel.Controls.Add(_propsTitle);
 
+            var propsMenu = new ContextMenuStrip();
+            propsMenu.Items.Add("Copy Value", null, (s, e) => CopyProps(false));
+            propsMenu.Items.Add("Copy Property and Value", null, (s, e) => CopyProps(true));
+            propsMenu.Items.Add("Copy All", null, (s, e) => { _props.BeginUpdate(); foreach (ListViewItem i in _props.Items) i.Selected = true; _props.EndUpdate(); CopyProps(true); });
+            _props.ContextMenuStrip = propsMenu;
+            _props.MultiSelect = true;
+            _props.KeyDown += (s, e) => { if (e.Control && e.KeyCode == Keys.C) { CopyProps(true); e.Handled = true; } };
+            _props.Resize += (s, e) => FitPropColumns();
+
+            // The tab page is not laid out when the control loads, so a SplitterDistance computed in Load came from
+            // the default 150 px width and FixedPanel.Panel2 then kept Properties a sliver forever. Size it the
+            // first time the splitter has a real width instead, and never let either side collapse to nothing.
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = 5, FixedPanel = FixedPanel.Panel2 };
             split.Panel1.Controls.Add(_graph);
             split.Panel2.Controls.Add(propsPanel);
-            Load += (s, e) => { try { split.SplitterDistance = Math.Max(200, split.Width - (int)(380 * DeviceDpi / 96f)); } catch { } };
+            var sized = false;
+            split.SizeChanged += (s, e) =>
+            {
+                if (sized || split.Width < 400) return;
+                sized = true;
+                try
+                {
+                    var dpi = DeviceDpi / 96f;
+                    split.Panel1MinSize = (int)(150 * dpi);
+                    split.Panel2MinSize = (int)(180 * dpi);
+                    var want = Math.Min((int)(420 * dpi), split.Width / 2);
+                    split.SplitterDistance = Math.Max(split.Panel1MinSize, split.Width - want - split.SplitterWidth);
+                }
+                catch { }
+            };
+            _togglePropsButton = B("Hide Properties", "Show or hide the Properties pane", (s, e) =>
+            {
+                split.Panel2Collapsed = !split.Panel2Collapsed;
+                _togglePropsButton.Text = split.Panel2Collapsed ? "Show Properties" : "Hide Properties";
+            });
+            top.ColumnCount = 8;
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            top.Controls.Add(_togglePropsButton, 7, 0);
 
             var graphTab = new TabPage("Graph");
             graphTab.Controls.Add(split);
@@ -142,7 +177,32 @@ namespace SsmsPgExplorer.Plans
                 if (n.RowsFactor.HasValue) Add("Row estimate error", $"{n.RowsFactor:N1}x ({(n.RowsUnderestimated ? "under" : "over")})");
                 foreach (var kv in n.Properties) Add(kv.Key, kv.Value);
             }
+            FitPropColumns();
             _props.EndUpdate();
+        }
+
+        /// <summary>Property column fits its names; Value is as wide as its longest value (horizontal scrollbar)
+        /// but never narrower than the space left, so short values still fill the pane.</summary>
+        private void FitPropColumns()
+        {
+            if (_props.Columns.Count < 2 || _props.ClientSize.Width <= 0) return;
+            var font = _props.Font;
+            int Measure(int col)
+            {
+                var w = TextRenderer.MeasureText(_props.Columns[col].Text, font).Width;
+                foreach (ListViewItem i in _props.Items) w = Math.Max(w, TextRenderer.MeasureText(i.SubItems[col].Text, font).Width);
+                return w + 16;
+            }
+            var name = Math.Min(Measure(0), Math.Max(80, _props.ClientSize.Width / 2));
+            _props.Columns[0].Width = name;
+            _props.Columns[1].Width = Math.Max(Measure(1), _props.ClientSize.Width - name - 2);
+        }
+
+        private void CopyProps(bool withName)
+        {
+            var lines = _props.SelectedItems.Cast<ListViewItem>()
+                .Select(i => withName ? i.SubItems[0].Text + "\t" + i.SubItems[1].Text : i.SubItems[1].Text).ToList();
+            if (lines.Count > 0) Clipboard.SetText(string.Join(Environment.NewLine, lines));
         }
 
         private StatementPlan Current => _statements.SelectedIndex >= 0 && _statements.SelectedIndex < _plans.Count ? _plans[_statements.SelectedIndex] : null;
