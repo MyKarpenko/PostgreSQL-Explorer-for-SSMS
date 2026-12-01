@@ -155,6 +155,10 @@ namespace SsmsPgExplorer.Query
             {
                 result.Failed = true;
                 result.Messages.Add(Connection.ConnectionFactory.Describe(ex));
+                // SQLSTATE + message + position only: DETAIL can carry row values, which the log never records.
+                Diagnostics.Log.Info(ex is PostgresException pg
+                    ? $"execute error: {pg.SqlState} {pg.MessageText} (position {pg.Position}, sql length {sql.Length})"
+                    : $"execute error: {ex.GetType().Name}: {ex.Message}");
             }
             finally
             {

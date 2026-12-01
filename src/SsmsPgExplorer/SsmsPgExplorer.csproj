@@ -91,6 +91,7 @@
     <Compile Include="Query\QueryRunner.cs" />
     <Compile Include="Query\SqlSplitter.cs" />
     <Compile Include="Query\SqlFormatter.cs" />
+    <Compile Include="Query\SqlEditorBox.cs" />
     <Compile Include="Query\ResultGrid.cs" />
     <Compile Include="Plans\PlanModel.cs" />
     <Compile Include="Plans\PlanGraph.cs">

@@ -32,7 +32,7 @@ namespace SsmsPgExplorer.Query
         private readonly string _groupLabel;
         private string _database; // single: db name; multi: null = per-server default
 
-        private readonly TextBox _editor = new TextBox
+        private readonly SqlEditorBox _editor = new SqlEditorBox
         {
             Multiline = true, AcceptsTab = true, AcceptsReturn = true, WordWrap = false, MaxLength = 0,
             ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 10f), BorderStyle = BorderStyle.None,
@@ -192,6 +192,7 @@ namespace SsmsPgExplorer.Query
                 // Scripts come with "\n"; the WinForms TextBox only breaks lines on "\r\n".
                 _editor.Text = NormalizeNewlines(ctx.InitialText);
                 _editor.SelectionStart = _editor.TextLength;
+                _editor.ResetHistory();
             }
             if (ctx.Execute) BeginInvokeWhenReady(Execute);
         }
@@ -206,11 +207,14 @@ namespace SsmsPgExplorer.Query
             var results = new ToolStripMenuItem("Show/Hide Results Pane", null, (s, e) => _split.Panel2Collapsed = !_split.Panel2Collapsed) { ShortcutKeyDisplayString = "Ctrl+R" };
             var est = new ToolStripMenuItem("Display Estimated Execution Plan", null, (s, e) => EstimatedPlan()) { ShortcutKeyDisplayString = "Ctrl+L", Visible = !_multi };
             var act = new ToolStripMenuItem("Include Actual Execution Plan", null, (s, e) => _actualPlan.Checked = !_actualPlan.Checked) { ShortcutKeyDisplayString = "Ctrl+M", Visible = !_multi };
-            m.Opening += (s, e) => act.Checked = _actualPlan.Checked;
+            var undo = new ToolStripMenuItem("Undo", null, (s, e) => _editor.UndoStep()) { ShortcutKeyDisplayString = "Ctrl+Z" };
+            var redo = new ToolStripMenuItem("Redo", null, (s, e) => _editor.RedoStep()) { ShortcutKeyDisplayString = "Ctrl+Y" };
+            m.Opening += (s, e) => { act.Checked = _actualPlan.Checked; undo.Enabled = _editor.CanUndoHistory; redo.Enabled = _editor.CanRedoHistory; };
             m.Items.AddRange(new ToolStripItem[]
             {
                 exec, execSel, cancel, new ToolStripSeparator(), est, act, new ToolStripSeparator(),
                 new ToolStripMenuItem("Format SQL", null, (s, e) => FormatSql()) { ShortcutKeyDisplayString = "Ctrl+K, Ctrl+Q" }, new ToolStripSeparator(),
+                undo, redo, new ToolStripSeparator(),
                 new ToolStripMenuItem("Cut", null, (s, e) => _editor.Cut()),
                 new ToolStripMenuItem("Copy", null, (s, e) => _editor.Copy()),
                 new ToolStripMenuItem("Paste", null, (s, e) => _editor.Paste()),
@@ -303,6 +307,9 @@ namespace SsmsPgExplorer.Query
             if (keyData == (Keys.Alt | Keys.Pause) || keyData == (Keys.Alt | Keys.Cancel)) { _cts?.Cancel(); return true; }
             if (keyData == (Keys.Control | Keys.R)) { _split.Panel2Collapsed = !_split.Panel2Collapsed; return true; }
             if (keyData == (Keys.Control | Keys.A) && _editor.Focused) { _editor.SelectAll(); return true; }
+            if (_editor.Focused && keyData == (Keys.Control | Keys.Z)) { _editor.UndoStep(); return true; }
+            if (_editor.Focused && (keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z))) { _editor.RedoStep(); return true; }
+            if (_editor.Focused && (keyData == (Keys.Control | Keys.V) || keyData == (Keys.Shift | Keys.Insert))) { _editor.Paste(); return true; }
             // The SSMS shell may route Ctrl+C / Ctrl+A to its own commands before a hosted grid sees them.
             if (FocusedGrid() is DataGridView grid && ResultGrid.HandleKey(grid, keyData)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
