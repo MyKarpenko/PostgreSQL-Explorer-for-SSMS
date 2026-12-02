@@ -6,23 +6,78 @@ using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using SsmsPgExplorer.Admin;
 using SsmsPgExplorer.Connection;
 using SsmsPgExplorer.Model;
 using SsmsPgExplorer.Query;
 using SsmsPgExplorer.RegisteredServers;
+using SsmsPgExplorer.Scripting;
 using static SsmsPgExplorer.Connection.PgCatalog;
 
 namespace SsmsPgExplorer.ObjectExplorer
 {
-    // Tree shape (mirrors SSMS for SQL Server):
+    // Tree shape (mirrors SSMS for SQL Server, object coverage from pgAdmin):
     //   Server (PostgreSQL 16.4 - user)
     //     Databases
     //       db
-    //         Schemas / System Schemas
+    //         Schemas / System Schemas / Extensions
     //           schema
-    //             Tables / Views / Materialized Views / Functions / Sequences
+    //             Tables / Views / Materialized Views / Foreign Tables / Functions / Procedures /
+    //             Trigger Functions / Aggregates / Sequences / Types / Domains
     //               table
-    //                 Columns / Indexes
+    //                 Columns / Keys / Constraints / Indexes / Triggers / Partitions
+    //     Security
+    //       Users (login roles) / Roles (group roles) / System Roles
+
+    internal static class NodeMenus
+    {
+        /// <summary>SSMS "Script X as" sub-menu: CREATE To / DROP To / DROP And CREATE To, each to a new query window or the clipboard.</summary>
+        public static ToolStripMenuItem ScriptAs(string label, ServerRegistration server, string db, Func<ScriptKind, Task<string>> generate, bool drop = true)
+        {
+            var root = new ToolStripMenuItem(label);
+            ToolStripMenuItem Target(string text, ScriptKind kind)
+            {
+                var item = new ToolStripMenuItem(text);
+                item.DropDownItems.Add("New Query Editor Window", null, (s, e) => PgNode.RunAction(async () =>
+                {
+                    var sql = await generate(kind).ConfigureAwait(false);
+                    await QueryWindow.OpenAsync(server, db, sql);
+                }));
+                item.DropDownItems.Add("Clipboard", null, (s, e) => PgNode.RunAction(async () =>
+                {
+                    var sql = await generate(kind).ConfigureAwait(false);
+                    await Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    Clipboard.SetText(sql);
+                }));
+                return item;
+            }
+            root.DropDownItems.Add(Target("CREATE To", ScriptKind.Create));
+            if (drop)
+            {
+                root.DropDownItems.Add(Target("DROP To", ScriptKind.Drop));
+                root.DropDownItems.Add(Target("DROP And CREATE To", ScriptKind.DropAndCreate));
+            }
+            return root;
+        }
+
+        /// <summary>Shows an object dialog modally; <paramref name="refresh"/> runs after OK applied changes.</summary>
+        public static void ShowDialog(Func<ObjectDialog> create, Action refresh = null)
+        {
+            try
+            {
+                using (var d = create())
+                {
+                    d.Applied = refresh;
+                    d.ShowDialog();
+                }
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Log.Info("dialog failed: " + ex);
+                MessageBox.Show(ConnectionFactory.Describe(ex), Vsix.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
 
     [Serializable]
     internal sealed class PgServerNode : PgNode
@@ -49,7 +104,27 @@ namespace SsmsPgExplorer.ObjectExplorer
             {
                 new PgFolderNode(Server, null, "Databases", Icons.Folder, async c =>
                     (await DatabasesAsync(Server, c).ConfigureAwait(false)).Select(d => (PgNode)new PgDatabaseNode(Server, d))),
+                new PgFolderNode(Server, null, "Security", Icons.Security, c => Task.FromResult<IEnumerable<PgNode>>(new PgNode[]
+                {
+                    RoleFolder("Users", login: true, system: false),
+                    RoleFolder("Roles", login: false, system: false),
+                    RoleFolder("System Roles", login: false, system: true),
+                })),
+                new PgAgentNode(Server),
             };
+        }
+
+        private PgFolderNode RoleFolder(string text, bool login, bool system)
+        {
+            PgFolderNode folder = null;
+            folder = new PgFolderNode(Server, null, text, Icons.Folder, async c =>
+                (await RolesAsync(Server, login, system, c).ConfigureAwait(false)).Select(r => (PgNode)new PgRoleNode(Server, r, () => folder?.RefreshNode())),
+                system ? null : (Action<ToolStripItemCollection>)(items =>
+                {
+                    items.Add(login ? "New User..." : "New Role...", null, (s, e) =>
+                        NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login), () => folder.RefreshNode()));
+                }));
+            return folder;
         }
 
         protected override void OnLoadFailed(Exception error)
@@ -63,9 +138,16 @@ namespace SsmsPgExplorer.ObjectExplorer
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Server.Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Server.Database)));
             items.Add(new ToolStripSeparator());
+            items.Add("New User...", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login: true)));
+            items.Add("New Role...", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login: false)));
+            items.Add(new ToolStripSeparator());
             items.Add("Disconnect", null, (s, e) => ObjectExplorerBridge.Disconnect(this));
             items.Add("Edit Registration...", null, (s, e) => RegisteredServersControl.EditRegistration(Server));
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new ServerPropertiesDialog(Server)));
         }
+
+        public override void DoDefaultAction() => base.DoDefaultAction();
     }
 
     /// <summary>Generic folder ("Databases", "Tables", ...) whose children come from a loader.</summary>
@@ -73,19 +155,23 @@ namespace SsmsPgExplorer.ObjectExplorer
     internal sealed class PgFolderNode : PgNode
     {
         [NonSerialized] private readonly Func<CancellationToken, Task<IEnumerable<PgNode>>> _loader;
+        [NonSerialized] private readonly Action<ToolStripItemCollection> _menu;
         private readonly Icon _icon;
 
-        public PgFolderNode(ServerRegistration reg, string db, string text, Icon icon, Func<CancellationToken, Task<IEnumerable<PgNode>>> loader)
+        public PgFolderNode(ServerRegistration reg, string db, string text, Icon icon, Func<CancellationToken, Task<IEnumerable<PgNode>>> loader,
+            Action<ToolStripItemCollection> menu = null)
             : base(reg, db, text)
         {
             _icon = icon;
             _loader = loader;
+            _menu = menu;
         }
 
         private PgFolderNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
 
         protected override Icon NodeIcon => _icon ?? Icons.Folder;
         protected override Task<IEnumerable<PgNode>> LoadChildrenAsync(CancellationToken ct) => _loader(ct);
+        protected override void BuildMenu(ToolStripItemCollection items) => _menu?.Invoke(items);
     }
 
     [Serializable]
@@ -107,12 +193,23 @@ namespace SsmsPgExplorer.ObjectExplorer
                     (await SchemasAsync(Server, Database, false, c).ConfigureAwait(false)).Select(s => (PgNode)new PgSchemaNode(Server, Database, s))),
                 new PgFolderNode(Server, Database, "System Schemas", Icons.Folder, async c =>
                     (await SchemasAsync(Server, Database, true, c).ConfigureAwait(false)).Select(s => (PgNode)new PgSchemaNode(Server, Database, s))),
+                new PgFolderNode(Server, Database, "Extensions", Icons.Folder, async c =>
+                    (await ExtensionsAsync(Server, Database, c).ConfigureAwait(false)).Select(x =>
+                        (PgNode)new PgLeafNode(Server, Database, $"{x.Name} ({x.Detail})", Icons.Extension, x.Name, tooltip: x.Kind,
+                            menu: items => items.Add(NodeMenus.ScriptAs("Script Extension as", Server, Database,
+                                k => ObjectScripter.ExtensionAsync(Server, Database, x.Oid, k, CancellationToken.None)))))),
             });
 
         protected override void BuildMenu(ToolStripItemCollection items)
         {
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Database)));
+            var reports = new ToolStripMenuItem("Reports");
+            reports.DropDownItems.Add("Sequence Usage (all schemas)", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.SequenceUsage, execute: true)));
+            reports.DropDownItems.Add("Table Size and Vacuum Status", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.TableVacuum, execute: true)));
+            reports.DropDownItems.Add("Unused and Invalid Indexes", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.Indexes, execute: true)));
+            reports.DropDownItems.Add("Privileges by Role", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.Privileges, execute: true)));
+            items.Add(reports);
         }
     }
 
@@ -133,20 +230,39 @@ namespace SsmsPgExplorer.ObjectExplorer
 
         protected override Task<IEnumerable<PgNode>> LoadChildrenAsync(CancellationToken ct)
         {
-            PgFolderNode Rel(string text, string kinds, Icon icon) =>
+            PgFolderNode tables = null;
+            PgFolderNode Rel(string text, string kinds, Action<ToolStripItemCollection> menu = null) =>
                 new PgFolderNode(Server, Database, text, Icons.Folder, async c =>
                     (await RelationsAsync(Server, Database, Schema, kinds, c).ConfigureAwait(false))
-                        .Select(r => (PgNode)new PgRelationNode(Server, Database, Schema, r)));
+                        .Select(r => (PgNode)new PgRelationNode(Server, Database, Schema, r)), menu);
+            PgFolderNode Fn(string text, string category) =>
+                new PgFolderNode(Server, Database, text, Icons.Folder, async c =>
+                    (await FunctionsAsync(Server, Database, Schema, c, category).ConfigureAwait(false))
+                        .Select(f => (PgNode)new PgFunctionNode(Server, Database, Schema, f)));
+            PgFolderNode Types(string text, bool domains) =>
+                new PgFolderNode(Server, Database, text, Icons.Folder, async c =>
+                    (await TypesAsync(Server, Database, Schema, domains, c).ConfigureAwait(false))
+                        .Select(t => (PgNode)new PgLeafNode(Server, Database, $"{Schema}.{t.Name} ({t.Detail})", Icons.Type,
+                            $"{PgCatalog.QuoteIdent(Schema)}.{PgCatalog.QuoteIdent(t.Name)}",
+                            menu: items => items.Add(NodeMenus.ScriptAs(domains ? "Script Domain as" : "Script Type as", Server, Database,
+                                k => ObjectScripter.TypeAsync(Server, Database, t.Oid, k, CancellationToken.None))))));
+
+            tables = Rel("Tables", "rpf", items =>
+                items.Add("New Table...", null, (s, e) => NodeMenus.ShowDialog(() => new NewTableDialog(Server, Database, Schema), () => tables.RefreshNode())));
 
             return Task.FromResult<IEnumerable<PgNode>>(new PgNode[]
             {
-                Rel("Tables", "rpf", Icons.Table),
-                Rel("Views", "v", Icons.View),
-                Rel("Materialized Views", "m", Icons.View),
-                new PgFolderNode(Server, Database, "Functions", Icons.Folder, async c =>
-                    (await FunctionsAsync(Server, Database, Schema, c).ConfigureAwait(false))
-                        .Select(f => (PgNode)new PgFunctionNode(Server, Database, Schema, f))),
-                Rel("Sequences", "S", Icons.Sequence),
+                tables,
+                Rel("Views", "v"),
+                Rel("Materialized Views", "m"),
+                Rel("Foreign Tables", "f"),
+                Fn("Functions", "fw"),
+                Fn("Procedures", "p"),
+                Fn("Trigger Functions", "t"),
+                Fn("Aggregates", "a"),
+                Rel("Sequences", "S"),
+                Types("Types", false),
+                Types("Domains", true),
             });
         }
 
@@ -154,6 +270,7 @@ namespace SsmsPgExplorer.ObjectExplorer
         {
             items.Add("New Query", null, (s, e) => Run(() =>
                 QueryWindow.OpenAsync(Server, Database, $"SET search_path TO {QuoteIdent(Schema)}, public;\r\n\r\n")));
+            items.Add("New Table...", null, (s, e) => NodeMenus.ShowDialog(() => new NewTableDialog(Server, Database, Schema)));
         }
     }
 
@@ -166,8 +283,8 @@ namespace SsmsPgExplorer.ObjectExplorer
         public string RelKind { get; }
         public long Oid { get; }
 
-        public PgRelationNode(ServerRegistration reg, string db, string schema, Item rel)
-            : base(reg, db, BuildText(schema, rel))
+        public PgRelationNode(ServerRegistration reg, string db, string schema, Item rel, string text = null)
+            : base(reg, db, text ?? BuildText(schema, rel))
         {
             Schema = schema;
             Relation = rel.Name;
@@ -184,6 +301,7 @@ namespace SsmsPgExplorer.ObjectExplorer
 
         private bool IsSequence => RelKind == "S";
         private bool IsView => RelKind == "v" || RelKind == "m";
+        private bool IsTable => RelKind == "r" || RelKind == "p" || RelKind == "f";
         private string QualifiedName => $"{QuoteIdent(Schema)}.{QuoteIdent(Relation)}";
 
         protected override bool CanHaveChildren => RelKind != "S";
@@ -197,15 +315,69 @@ namespace SsmsPgExplorer.ObjectExplorer
                 new PgFolderNode(Server, Database, "Columns", Icons.Folder, async c =>
                     (await ColumnsAsync(Server, Database, Oid, c).ConfigureAwait(false))
                         .Select(col => (PgNode)new PgLeafNode(Server, Database, $"{col.Name} ({col.Detail})",
-                            col.Detail.StartsWith("PK,") ? Icons.Key : Icons.Column, col.Name))),
+                            col.Kind.Contains("p") ? Icons.Key : col.Kind.Contains("f") ? Icons.ForeignKey : Icons.Column, col.Name))),
             };
+            if (IsTable)
+            {
+                list.Add(ConstraintFolder("Keys", "puf"));
+                list.Add(ConstraintFolder("Constraints", "cx"));
+            }
             if (RelKind != "v" && RelKind != "f")
             {
-                list.Add(new PgFolderNode(Server, Database, "Indexes", Icons.Folder, async c =>
+                PgFolderNode indexes = null;
+                indexes = new PgFolderNode(Server, Database, "Indexes", Icons.Folder, async c =>
                     (await IndexesAsync(Server, Database, Oid, c).ConfigureAwait(false))
-                        .Select(ix => (PgNode)new PgLeafNode(Server, Database, $"{ix.Name} ({ix.Detail})", Icons.Index, ix.Name, ix.Kind))));
+                        .Select(ix => (PgNode)new PgLeafNode(Server, Database, $"{ix.Name} ({ix.Detail})", Icons.Index, ix.Name, tooltip: ix.Kind,
+                            menu: items =>
+                            {
+                                items.Add(NodeMenus.ScriptAs("Script Index as", Server, Database,
+                                    k => ObjectScripter.IndexesAsync(Server, Database, Oid, ix.Oid, k, CancellationToken.None)));
+                                items.Add("Rebuild (REINDEX) To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
+                                    $"-- REINDEX ... CONCURRENTLY (PostgreSQL 12+) avoids blocking writes; it can't run inside a transaction block.\r\nREINDEX INDEX CONCURRENTLY {QuoteIdent(Schema)}.{QuoteIdent(ix.Name)};")));
+                                if (RelKind == "r")
+                                    items.Add("Cluster Table on This Index To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
+                                        $"-- CLUSTER rewrites the table under an ACCESS EXCLUSIVE lock (reads and writes block). PostgreSQL does not keep the order for new rows.\r\nCLUSTER {QualifiedName} USING {QuoteIdent(ix.Name)};")));
+                            })),
+                    items =>
+                    {
+                        items.Add(NodeMenus.ScriptAs("Script All Indexes as", Server, Database,
+                            k => ObjectScripter.IndexesAsync(Server, Database, Oid, 0, k, CancellationToken.None)));
+                    });
+                list.Add(indexes);
             }
+            if (IsTable || RelKind == "v")
+                list.Add(new PgFolderNode(Server, Database, "Triggers", Icons.Folder, async c =>
+                    (await TriggersAsync(Server, Database, Oid, c).ConfigureAwait(false))
+                        .Select(t => (PgNode)new PgLeafNode(Server, Database, $"{t.Name} ({t.Detail})", Icons.Trigger, t.Name, tooltip: t.Kind,
+                            menu: items => items.Add(NodeMenus.ScriptAs("Script Trigger as", Server, Database,
+                                k => ObjectScripter.TriggerAsync(Server, Database, t.Oid, k, CancellationToken.None)))))));
+            if (RelKind == "p")
+                list.Add(new PgFolderNode(Server, Database, "Partitions", Icons.Folder, async c =>
+                    (await PartitionsAsync(Server, Database, Oid, c).ConfigureAwait(false))
+                        .Select(p => (PgNode)new PgRelationNode(Server, Database, Schema, new Item(p.Name, p.Detail, p.Kind, p.Oid),
+                            $"{p.Name} ({p.Detail})"))));
             return Task.FromResult<IEnumerable<PgNode>>(list);
+        }
+
+        private PgFolderNode ConstraintFolder(string text, string types) =>
+            new PgFolderNode(Server, Database, text, Icons.Folder, async c =>
+                (await ConstraintsAsync(Server, Database, Oid, types, c).ConfigureAwait(false))
+                    .Select(k => (PgNode)new PgLeafNode(Server, Database, $"{k.Name} ({ConstraintLabel(k.Kind)})",
+                        k.Kind == "p" ? Icons.Key : k.Kind == "f" ? Icons.ForeignKey : k.Kind == "u" ? Icons.Key : Icons.Constraint, k.Name, tooltip: k.Detail,
+                        menu: items => items.Add(NodeMenus.ScriptAs(k.Kind == "p" || k.Kind == "u" || k.Kind == "f" ? "Script Key as" : "Script Constraint as", Server, Database,
+                            kind => ObjectScripter.ConstraintAsync(Server, Database, k.Oid, kind, CancellationToken.None))))));
+
+        private static string ConstraintLabel(string contype)
+        {
+            switch (contype)
+            {
+                case "p": return "primary key";
+                case "u": return "unique";
+                case "f": return "foreign key";
+                case "c": return "check";
+                case "x": return "exclusion";
+                default: return contype;
+            }
         }
 
         protected override void BuildMenu(ToolStripItemCollection items)
@@ -214,6 +386,9 @@ namespace SsmsPgExplorer.ObjectExplorer
             {
                 items.Add("Select current value", null, (s, e) => Run(() =>
                     QueryWindow.OpenAsync(Server, Database, $"SELECT last_value, is_called FROM {QualifiedName};", execute: true)));
+                items.Add(NodeMenus.ScriptAs("Script Sequence as", Server, Database, k => ObjectScripter.SequenceAsync(Server, Database, Oid, k, CancellationToken.None)));
+                items.Add(new ToolStripSeparator());
+                items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new SequencePropertiesDialog(Server, Database, Oid)));
                 return;
             }
 
@@ -230,35 +405,54 @@ namespace SsmsPgExplorer.ObjectExplorer
                 script.DropDownItems.Add("CREATE To New Query Window", null, (s, e) => Run(() => ScriptViewAsync()));
                 script.DropDownItems.Add("SELECT To New Query Window", null, (s, e) => Run(() => ScriptSelectAsync()));
                 items.Add(script);
+                if (RelKind == "m")
+                    items.Add("Refresh Materialized View To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
+                        $"-- CONCURRENTLY needs a unique index on the view and keeps it readable during the refresh.\r\nREFRESH MATERIALIZED VIEW CONCURRENTLY {QualifiedName};")));
                 return;
             }
 
             // SSMS: Script Table as > CREATE To / DROP To / DROP And CREATE To / SELECT To > New Query Window / Clipboard
             var table = new ToolStripMenuItem("Script Table as");
-            ToolStripMenuItem Target(string label, Scripting.ScriptKind kind)
+            ToolStripMenuItem Target(string label, ScriptKind kind, bool? withIndexes = null)
             {
                 var item = new ToolStripMenuItem(label);
-                item.DropDownItems.Add("New Query Editor Window", null, (s, e) => Run(() => ScriptTableAsync(kind, toClipboard: false)));
-                item.DropDownItems.Add("Clipboard", null, (s, e) => Run(() => ScriptTableAsync(kind, toClipboard: true)));
+                item.DropDownItems.Add("New Query Editor Window", null, (s, e) => Run(() => ScriptTableAsync(kind, toClipboard: false, withIndexes)));
+                item.DropDownItems.Add("Clipboard", null, (s, e) => Run(() => ScriptTableAsync(kind, toClipboard: true, withIndexes)));
                 return item;
             }
-            table.DropDownItems.Add(Target("CREATE To", Scripting.ScriptKind.Create));
-            table.DropDownItems.Add(Target("DROP To", Scripting.ScriptKind.Drop));
-            table.DropDownItems.Add(Target("DROP And CREATE To", Scripting.ScriptKind.DropAndCreate));
+            table.DropDownItems.Add(Target("CREATE To", ScriptKind.Create));
+            table.DropDownItems.Add(Target("CREATE with Indexes To", ScriptKind.Create, withIndexes: true));
+            table.DropDownItems.Add(Target("CREATE without Indexes To", ScriptKind.Create, withIndexes: false));
+            table.DropDownItems.Add(Target("DROP To", ScriptKind.Drop));
+            table.DropDownItems.Add(Target("DROP And CREATE To", ScriptKind.DropAndCreate));
             var select = new ToolStripMenuItem("SELECT To");
             select.DropDownItems.Add("New Query Editor Window", null, (s, e) => Run(() => ScriptSelectAsync()));
             table.DropDownItems.Add(select);
             table.DropDownItems.Add(new ToolStripSeparator());
             table.DropDownItems.Add("Scripting Options...", null, (s, e) =>
             {
-                using (var dlg = new Scripting.ScriptingOptionsDialog(Scripting.ScriptingOptions.Load())) dlg.ShowDialog();
+                using (var dlg = new ScriptingOptionsDialog(ScriptingOptions.Load())) dlg.ShowDialog();
             });
             items.Add(table);
+            if (RelKind == "r" || RelKind == "p")
+            {
+                var maint = new ToolStripMenuItem("Maintenance");
+                maint.DropDownItems.Add("VACUUM (VERBOSE, ANALYZE) To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
+                    $"-- Plain VACUUM doesn't block reads or writes. VACUUM FULL rewrites the table under an ACCESS EXCLUSIVE lock.\r\nVACUUM (VERBOSE, ANALYZE) {QualifiedName};")));
+                maint.DropDownItems.Add("ANALYZE To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, $"ANALYZE VERBOSE {QualifiedName};")));
+                maint.DropDownItems.Add("REINDEX TABLE CONCURRENTLY To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
+                    $"REINDEX TABLE CONCURRENTLY {QualifiedName};")));
+                items.Add(maint);
+            }
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new TablePropertiesDialog(Server, Database, Oid), () => (Parent as PgNode)?.RefreshNode()));
         }
 
-        private async Task ScriptTableAsync(Scripting.ScriptKind kind, bool toClipboard)
+        private async Task ScriptTableAsync(ScriptKind kind, bool toClipboard, bool? withIndexes)
         {
-            var script = await Scripting.TableScripter.ScriptAsync(Server, Database, Oid, kind, Scripting.ScriptingOptions.Load(), CancellationToken.None).ConfigureAwait(false);
+            var o = ScriptingOptions.Load();
+            if (withIndexes.HasValue) o.Indexes = withIndexes.Value;
+            var script = await TableScripter.ScriptAsync(Server, Database, Oid, kind, o, CancellationToken.None).ConfigureAwait(false);
             await Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             if (toClipboard) Clipboard.SetText(script);
             else await QueryWindow.OpenAsync(Server, Database, script);
@@ -297,12 +491,14 @@ WHERE c.oid = {Oid};";
         private readonly long _oid;
         private readonly string _schema;
         private readonly string _signature;
+        private readonly string _kind;
 
         public PgFunctionNode(ServerRegistration reg, string db, string schema, Item fn) : base(reg, db, $"{schema}.{fn.Name}")
         {
             _oid = fn.Oid;
             _schema = schema;
             _signature = fn.Name;
+            _kind = fn.Kind;
             ToolTipText = fn.Detail;
         }
 
@@ -314,29 +510,172 @@ WHERE c.oid = {Oid};";
 
         protected override void BuildMenu(ToolStripItemCollection items)
         {
-            items.Add("Script CREATE to New Query Window", null, (s, e) => Run(async () =>
+            var word = _kind == "p" ? "PROCEDURE" : _kind == "a" ? "AGGREGATE" : "FUNCTION";
+            items.Add(NodeMenus.ScriptAs(_kind == "p" ? "Script Procedure as" : _kind == "a" ? "Script Aggregate as" : "Script Function as", Server, Database, async k =>
             {
-                var def = await FunctionDefinitionAsync(Server, Database, _oid, CancellationToken.None).ConfigureAwait(false);
-                await QueryWindow.OpenAsync(Server, Database, def);
+                var drop = $"DROP {word} IF EXISTS {QuoteIdent(_schema)}.{_signature};\r\n";
+                if (k == ScriptKind.Drop) return drop;
+                var def = _kind == "a"
+                    ? $"-- Aggregates have no pg_get_functiondef; see pg_aggregate for {QuoteIdent(_schema)}.{_signature}."
+                    : await FunctionDefinitionAsync(Server, Database, _oid, CancellationToken.None).ConfigureAwait(false);
+                return (k == ScriptKind.DropAndCreate ? drop + "\r\n" : "") + def + (def.TrimEnd().EndsWith(";") ? "" : ";");
             }));
         }
     }
 
-    /// <summary>Column, index, etc.</summary>
+    [Serializable]
+    internal sealed class PgRoleNode : PgNode
+    {
+        private readonly string _role;
+        private readonly bool _login;
+        [NonSerialized] private readonly Action _refreshParent;
+
+        public PgRoleNode(ServerRegistration reg, Item role, Action refreshParent) : base(reg, reg.Database, role.Name)
+        {
+            _role = role.Name;
+            _login = role.Kind == "true";
+            _refreshParent = refreshParent;
+            ToolTipText = string.IsNullOrEmpty(role.Detail) ? (_login ? "login role" : "group role") : role.Detail;
+        }
+
+        private PgRoleNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
+
+        protected override bool CanHaveChildren => false;
+        protected override Icon NodeIcon => _login ? Icons.User : Icons.Role;
+        protected override string CopyText => QuoteIdent(_role);
+
+        protected override void BuildMenu(ToolStripItemCollection items)
+        {
+            items.Add(NodeMenus.ScriptAs(_login ? "Script User as" : "Script Role as", Server, Server.Database,
+                k => ObjectScripter.RoleAsync(Server, _role, k, CancellationToken.None)));
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, _role, _login), _refreshParent));
+        }
+
+        public override void DoDefaultAction() =>
+            NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, _role, _login), _refreshParent);
+    }
+
+    /// <summary>"PostgreSQL Agent" (SQL Server Agent equivalent) backed by pg_cron: Jobs, Job Activity.</summary>
+    [Serializable]
+    internal sealed class PgAgentNode : PgNode
+    {
+        [NonSerialized] private CronAgent.Status _status;
+
+        public PgAgentNode(ServerRegistration reg) : base(reg, null, "PostgreSQL Agent")
+        {
+            ToolTipText = "Scheduled jobs (pg_cron)";
+        }
+
+        private PgAgentNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
+
+        protected override Icon NodeIcon => Icons.Agent;
+
+        protected override async Task<IEnumerable<PgNode>> LoadChildrenAsync(CancellationToken ct)
+        {
+            var s = await CronAgent.StatusAsync(Server, ct).ConfigureAwait(false);
+            _status = s;
+            await Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(ct);
+            Text = "PostgreSQL Agent" + (s.Installed && s.Running ? "" : s.Installed ? " (not running)" : " (pg_cron not enabled)");
+            ToolTipText = s.Summary;
+            if (!s.Installed)
+                return new PgNode[] { new PgMessageNode(Server, null, s.Summary + ". Right-click PostgreSQL Agent > Enable...") };
+
+            PgFolderNode jobs = null;
+            jobs = new PgFolderNode(Server, s.CronDatabase, "Jobs", Icons.Folder, async c =>
+                (await CronAgent.JobsAsync(Server, s.CronDatabase, c).ConfigureAwait(false))
+                    .Select(j => (PgNode)new PgJobNode(Server, s.CronDatabase, j, () => jobs.RefreshNode())),
+                items => items.Add("New Job...", null, (o, e) => NodeMenus.ShowDialog(() => new JobDialog(Server, s.CronDatabase, null), () => jobs.RefreshNode())));
+            return new PgNode[]
+            {
+                jobs,
+                new PgLeafNode(Server, s.CronDatabase, "Job Activity Monitor", Icons.Message, "Job Activity Monitor",
+                    tooltip: "Recent runs from cron.job_run_details",
+                    menu: items => items.Add("View Job History", null, (o, e) => Run(() => QueryWindow.OpenAsync(Server, s.CronDatabase, CronAgent.HistorySql(null), execute: true)))),
+            };
+        }
+
+        protected override void BuildMenu(ToolStripItemCollection items)
+        {
+            items.Add("New Job...", null, (o, e) => Run(async () =>
+            {
+                var s = _status ?? await CronAgent.StatusAsync(Server, CancellationToken.None).ConfigureAwait(false);
+                await Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (!s.Installed) { MessageBox.Show(s.Summary + ". Use Enable... first.", Vsix.Name); return; }
+                NodeMenus.ShowDialog(() => new JobDialog(Server, s.CronDatabase, null), RefreshNode);
+            }));
+            items.Add("View History", null, (o, e) => Run(async () =>
+            {
+                var s = _status ?? await CronAgent.StatusAsync(Server, CancellationToken.None).ConfigureAwait(false);
+                await QueryWindow.OpenAsync(Server, s.CronDatabase, CronAgent.HistorySql(null), execute: s.Installed);
+            }));
+            items.Add(new ToolStripSeparator());
+            items.Add("Enable / Properties...", null, (o, e) => NodeMenus.ShowDialog(() => new ServerPropertiesDialog(Server, "PostgreSQL Agent"), RefreshNode));
+        }
+    }
+
+    [Serializable]
+    internal sealed class PgJobNode : PgNode
+    {
+        private readonly long _jobId;
+        private readonly bool _active;
+        private readonly string _name, _schedule, _command, _database, _user;
+        [NonSerialized] private readonly Action _refreshParent;
+
+        public PgJobNode(ServerRegistration reg, string cronDb, Dictionary<string, string> j, Action refreshParent)
+            : base(reg, cronDb, (j["jobname"].Length > 0 ? j["jobname"] : "job " + j["jobid"]) + (j["active"] == "true" ? "" : " (disabled)"))
+        {
+            _jobId = long.Parse(j["jobid"]);
+            _active = j["active"] == "true";
+            _name = j["jobname"]; _schedule = j["schedule"]; _command = j["command"]; _database = j["database"]; _user = j["username"];
+            _refreshParent = refreshParent;
+            if (!_active) ForeColor = SystemColors.GrayText;
+            ToolTipText = $"{CronAgent.Describe(_schedule)}  ({_schedule})\r\nDatabase: {_database}   Run as: {_user}\r\nLast run: {j["last_run"] ?? "never"}\r\n\r\n{_command}";
+        }
+
+        private PgJobNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
+
+        protected override bool CanHaveChildren => false;
+        protected override Icon NodeIcon => Icons.Job;
+        protected override string CopyText => _name;
+
+        private void Script(string sql, bool execute = false) => Run(() => QueryWindow.OpenAsync(Server, Database, sql, execute));
+
+        protected override void BuildMenu(ToolStripItemCollection items)
+        {
+            items.Add(_active ? "Disable To New Query Window" : "Enable To New Query Window", null, (o, e) =>
+                Script($"SELECT cron.alter_job(job_id := {_jobId}, active := {(_active ? "false" : "true")});"));
+            items.Add("View History", null, (o, e) => Script(CronAgent.HistorySql(_jobId), execute: true));
+            items.Add(NodeMenus.ScriptAs("Script Job as", Server, Database, k => Task.FromResult(
+                (k != ScriptKind.Create ? $"SELECT cron.unschedule({_jobId});\r\n" : "") +
+                (k == ScriptKind.Drop ? "" :
+                    (k == ScriptKind.DropAndCreate ? "\r\n" : "") +
+                    $"SELECT cron.schedule_in_database(\r\n    job_name := {Db.Lit(_name)},\r\n    schedule := {Db.Lit(_schedule)},\r\n    command  := {CronAgent.DollarQuote(_command)},\r\n" +
+                    $"    database := {Db.Lit(_database)},\r\n    username := {Db.Lit(_user)},\r\n    active   := {(_active ? "true" : "false")}\r\n);\r\n"))));
+            items.Add(new ToolStripSeparator());
+            items.Add("Delete To New Query Window", null, (o, e) => Script($"-- Deletes job {_jobId} ({_name}). History rows in cron.job_run_details are kept.\r\nSELECT cron.unschedule({_jobId});"));
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (o, e) => NodeMenus.ShowDialog(() => new JobDialog(Server, Database, _jobId), _refreshParent));
+        }
+
+        public override void DoDefaultAction() => NodeMenus.ShowDialog(() => new JobDialog(Server, Database, _jobId), _refreshParent);
+    }
+
+    /// <summary>Column, index, constraint, trigger, type, extension ...</summary>
     [Serializable]
     internal sealed class PgLeafNode : PgNode
     {
         private readonly Icon _icon;
         private readonly string _copy;
-        private readonly string _definition;
+        [NonSerialized] private readonly Action<ToolStripItemCollection> _menu;
 
-        public PgLeafNode(ServerRegistration reg, string db, string text, Icon icon, string copyText, string definition = null)
+        public PgLeafNode(ServerRegistration reg, string db, string text, Icon icon, string copyText, string tooltip = null, Action<ToolStripItemCollection> menu = null)
             : base(reg, db, text)
         {
             _icon = icon;
             _copy = copyText;
-            _definition = definition;
-            if (definition != null) ToolTipText = definition;
+            _menu = menu;
+            if (tooltip != null) ToolTipText = tooltip;
         }
 
         private PgLeafNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
@@ -344,11 +683,6 @@ WHERE c.oid = {Oid};";
         protected override bool CanHaveChildren => false;
         protected override Icon NodeIcon => _icon ?? Icons.Column;
         protected override string CopyText => _copy;
-
-        protected override void BuildMenu(ToolStripItemCollection items)
-        {
-            if (_definition != null)
-                items.Add("Script CREATE to New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, _definition + ";")));
-        }
+        protected override void BuildMenu(ToolStripItemCollection items) => _menu?.Invoke(items);
     }
 }

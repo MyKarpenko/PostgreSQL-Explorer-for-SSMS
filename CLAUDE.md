@@ -38,6 +38,7 @@ An SSMS 22 VSIX extension (C#, .NET Framework 4.8, WinForms hosted in VS tool wi
 | `Query/` | Multi-instance query tool window, `QueryControl` (editor / results / messages / status, single + multi-server), `QueryRunner` (execution + `Combine` for merged group results). |
 | `Import/` | `Importers` (pgAdmin `servers.json`, DataGrip `.idea/dataSources(.local).xml`, DBeaver `data-sources*.json`, merge/upsert), `ImportDialog` (preview, nothing ticked by default, filter, highlighted-rows fallback). |
 | `Scripting/` | `ScriptingOptions` (SSMS option names/defaults, JSON in `%APPDATA%`; `[OnDeserializing]` re-applies defaults for missing keys) + dialog, `TableScripter` (CREATE / DROP / DROP+CREATE from pg_catalog deparsers; sets `search_path = pg_catalog` so references come out schema-qualified). |
+| `Admin/` | SSMS-style object dialogs. `ObjectDialog` (base: page list, Script drop-down, live SQL page, OK applies `BuildScript()` via `Db.ApplyAsync`: one transaction per database, `ScriptStep.NoTransaction` for ALTER SYSTEM), `Db` (text-only reads, script text, apply), `Grids` (`PropertyList`, `SettingsGrid` with pending edits that survive filtering, `PrivilegeGrid` diffing to GRANT / REVOKE / ALTER DEFAULT PRIVILEGES), `Privileges` (privilege sets, client-side SCRAM-SHA-256 verifier), `StorageParams` (table reloptions and the server GUC each falls back to), dialogs for server / table / sequence / role / new table / job, `CronAgent` (pg_cron status, enable steps, schedule text), `Reports`. |
 | `Activity/` | `ActivityWindow` (multi-instance document), `ActivityControl` (`pg_stat_activity` + `pg_blocking_pids`, auto refresh, filter, Cancel / Kill via `pg_cancel_backend` / `pg_terminate_backend` with confirmation + log). |
 | `Plans/` | `PlanModel` (`PlanParser.Parse` of `EXPLAIN (FORMAT JSON)`: exclusive cost / time, row-estimate factor, warnings; `ToText`), `PlanGraph` (custom-painted SSMS-style graph: root left, arrows sized by rows, hit-test, Ctrl+wheel zoom), `PlanView` (statement picker, Properties, Text / JSON, Open in PEV2). |
 | `Query/SqlSplitter.cs` | Top-level `;` splitter (quotes, `E''`, `$tag$`, nested comments), `IsExplainable`, `MayWrite`. Used by plans; plain Execute still sends the whole batch. |
@@ -78,6 +79,15 @@ To re-probe SSMS internals after an SSMS update, load the IDE assemblies by refl
 - Sessions are **read-only by default**. Writes need both the registration's *Allow write sessions* flag and the query window toggle, with a confirmation, and every execution confirms in multi-server mode.
 - The log never contains passwords, tokens, secret values or result data.
 - Keep the repo **employer-neutral**: no company names, internal hostnames, account ids or team-specific process in code, docs, screenshots or commit messages. Use placeholders such as `111111111111`, `prod-readonly` and `my-org`.
+
+## Admin dialogs: rules
+
+- Dialogs never write on their own: OK runs exactly what Script shows, behind a confirmation, and only on registrations with *Allow write sessions*.
+- Dialog `LoadAsync` runs on the UI thread and awaits catalog reads; `BuildScript` is pure (no I/O) so the SQL page can regenerate it on every view.
+- Grids raise `CellValueChanged` while rows are being filled; guard handlers (`_filling`) or the row list is shorter than the grid.
+- Passwords: only the SCRAM verifier goes into SQL, and `Db` never logs a `PASSWORD` literal.
+- `acldefault()` takes a `"char"`: cast CASE results (`(CASE ... END)::"char"`), and inside `@"..."` write it as `""char""`.
+- Test harness pattern (Windows PowerShell 5.1, no SSMS): resolve assemblies with a C# `AssemblyResolve` (a PowerShell scriptblock handler stack-overflows when the CLR calls it from a thread-pool thread), skip SSMS's `LanguageServices` / `ServiceHub` folders (net8 copies), disable `WindowsFormsSynchronizationContext.AutoInstall`, and call the dialogs' `LoadAsync` / `BuildScript` by reflection against a throwaway `postgres` container.
 
 ## Open issues / next steps
 

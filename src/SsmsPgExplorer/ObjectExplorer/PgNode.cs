@@ -149,6 +149,8 @@ namespace SsmsPgExplorer.ObjectExplorer
 
         protected virtual string CopyText => Text;
 
+        internal static void RunAction(Func<Task> action) => Run(action);
+
         protected static void Run(Func<Task> action)
         {
             ThreadHelper.JoinableTaskFactory.RunAsync(async () =>

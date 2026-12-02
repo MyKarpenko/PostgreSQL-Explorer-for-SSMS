@@ -7,7 +7,7 @@ using SsmsPgExplorer.Model;
 namespace SsmsPgExplorer.Connection
 {
     /// <summary>Read-only catalog queries that drive Object Explorer. All pg_catalog, no information_schema (faster, sees everything the role can).</summary>
-    internal static class PgCatalog
+    internal static partial class PgCatalog
     {
         public sealed class Item
         {
@@ -41,7 +41,8 @@ ORDER BY n.nspname", null, ct, r => new Item(r.GetString(0), "owner: " + r.GetSt
         public static Task<List<Item>> RelationsAsync(ServerRegistration reg, string db, string schema, string relkinds, CancellationToken ct) =>
             ListAsync(reg, db, @"
 SELECT c.relname,
-       CASE WHEN c.relkind IN ('r','p','m') THEN to_char(GREATEST(c.reltuples, 0)::bigint, 'FM999,999,999,999') || ' rows est.' END,
+       CASE WHEN c.relkind IN ('r','p','m') THEN to_char(GREATEST(c.reltuples, 0)::bigint, 'FM999,999,999,999') || ' rows est.'
+            || COALESCE((SELECT ', clustered on ' || ic.relname FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid WHERE i.indrelid = c.oid AND i.indisclustered), CASE WHEN c.relkind = 'r' THEN ', heap (not clustered)' ELSE '' END) END,
        c.relkind::text, c.oid::bigint
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -54,53 +55,9 @@ ORDER BY c.relname",
                 }, ct,
                 r => new Item(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.GetString(2), r.GetInt64(3)));
 
-        public static Task<List<Item>> FunctionsAsync(ServerRegistration reg, string db, string schema, CancellationToken ct) =>
-            ListAsync(reg, db, @"
-SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
-       pg_get_function_result(p.oid),
-       p.prokind::text, p.oid::bigint
-FROM pg_proc p
-JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = @schema AND p.prokind IN ('f','p','w')
-ORDER BY 1",
-                cmd => cmd.Parameters.AddWithValue("schema", schema), ct,
-                r => new Item(r.GetString(0), r.IsDBNull(1) ? "procedure" : "returns " + r.GetString(1), r.GetString(2), r.GetInt64(3)));
-
-        public static Task<List<Item>> ColumnsAsync(ServerRegistration reg, string db, long relOid, CancellationToken ct) =>
-            ListAsync(reg, db, @"
-SELECT a.attname,
-       CASE WHEN pk.attnum IS NOT NULL THEN 'PK, ' ELSE '' END
-         || format_type(a.atttypid, a.atttypmod)
-         || CASE WHEN a.attnotnull THEN ', not null' ELSE ', null' END
-         || CASE WHEN a.attidentity <> '' THEN ', identity' WHEN a.attgenerated <> '' THEN ', generated' ELSE '' END
-FROM pg_attribute a
-LEFT JOIN LATERAL (
-    SELECT a.attnum FROM pg_index i
-    WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)
-) pk ON true
-WHERE a.attrelid = @oid AND a.attnum > 0 AND NOT a.attisdropped
-ORDER BY a.attnum",
-                cmd => cmd.Parameters.AddWithValue("oid", NpgsqlTypes.NpgsqlDbType.Oid, (uint)relOid), ct,
-                r => new Item(r.GetString(0), r.GetString(1)));
-
-        public static Task<List<Item>> IndexesAsync(ServerRegistration reg, string db, long relOid, CancellationToken ct) =>
-            ListAsync(reg, db, @"
-SELECT ic.relname,
-       CASE WHEN i.indisprimary THEN 'primary key' WHEN i.indisunique THEN 'unique' ELSE am.amname END
-         || CASE WHEN NOT i.indisvalid THEN ', INVALID' ELSE '' END
-         || ', ' || pg_size_pretty(pg_relation_size(ic.oid)),
-       pg_get_indexdef(i.indexrelid)
-FROM pg_index i
-JOIN pg_class ic ON ic.oid = i.indexrelid
-JOIN pg_am am ON am.oid = ic.relam
-WHERE i.indrelid = @oid
-ORDER BY ic.relname",
-                cmd => cmd.Parameters.AddWithValue("oid", NpgsqlTypes.NpgsqlDbType.Oid, (uint)relOid), ct,
-                r => new Item(r.GetString(0), r.GetString(1), r.GetString(2)));
-
         public static Task<string> ViewDefinitionAsync(ServerRegistration reg, string db, string schema, string name, string relkind, CancellationToken ct) =>
             ScalarAsync(reg, db,
-                $"SELECT 'CREATE OR REPLACE {(relkind == "m" ? "MATERIALIZED " : "")}VIEW ' || quote_ident(@s) || '.' || quote_ident(@n) || ' AS' || chr(10) || pg_get_viewdef((quote_ident(@s) || '.' || quote_ident(@n))::regclass, true)",
+                $"SELECT '{(relkind == "m" ? "CREATE MATERIALIZED VIEW" : "CREATE OR REPLACE VIEW")} ' || quote_ident(@s) || '.' || quote_ident(@n) || ' AS' || chr(10) || pg_get_viewdef((quote_ident(@s) || '.' || quote_ident(@n))::regclass, true)",
                 ct, cmd => { cmd.Parameters.AddWithValue("s", schema); cmd.Parameters.AddWithValue("n", name); });
 
         public static Task<string> FunctionDefinitionAsync(ServerRegistration reg, string db, long oid, CancellationToken ct) =>

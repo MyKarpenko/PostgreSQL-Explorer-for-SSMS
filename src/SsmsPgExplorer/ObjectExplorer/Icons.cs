@@ -59,6 +59,69 @@ namespace SsmsPgExplorer.ObjectExplorer
             using (var b = new SolidBrush(Color.FromArgb(90, 90, 160)))
                 g.DrawString("123", f, b, -2, 2);
         });
+        public static Icon ForeignKey => Get("fkey", g =>
+        {
+            using (var p = new Pen(Color.FromArgb(150, 150, 150), 2))
+            {
+                g.DrawEllipse(p, 1, 4, 6, 6);
+                g.DrawLine(p, 7, 7, 15, 7);
+                g.DrawLine(p, 12, 7, 12, 11);
+            }
+        });
+        public static Icon Constraint => Get("constraint", g =>
+        {
+            using (var p = new Pen(Color.FromArgb(46, 140, 67), 2)) g.DrawLines(p, new[] { new Point(2, 8), new Point(6, 12), new Point(14, 3) });
+        });
+        public static Icon Trigger => Get("trigger", g =>
+        {
+            using (var b = new SolidBrush(Color.FromArgb(220, 150, 20)))
+                g.FillPolygon(b, new[] { new Point(9, 1), new Point(3, 9), new Point(7, 9), new Point(5, 15), new Point(13, 6), new Point(9, 6) });
+        });
+        public static Icon Type => Get("type", g =>
+        {
+            using (var f = new Font("Consolas", 9f, FontStyle.Bold))
+            using (var b = new SolidBrush(Color.FromArgb(120, 90, 160)))
+                g.DrawString("T", f, b, 2, 0);
+        });
+        public static Icon Extension => Get("extension", g =>
+        {
+            using (var b = new SolidBrush(Color.FromArgb(70, 140, 170)))
+            {
+                g.FillRectangle(b, 2, 5, 10, 9);
+                g.FillEllipse(b, 5, 1, 5, 5);
+                g.FillEllipse(b, 10, 7, 5, 5);
+            }
+        });
+        public static Icon Security => Get("security", g =>
+        {
+            using (var b = new SolidBrush(Color.FromArgb(200, 160, 0)))
+            using (var p = new Pen(Color.FromArgb(120, 120, 120), 2))
+            {
+                g.DrawArc(p, 4, 1, 8, 9, 180, 180);
+                g.FillRectangle(b, 2, 6, 12, 9);
+            }
+        });
+        public static Icon User => Get("user", g => Person(g, 4, Color.FromArgb(51, 103, 145)));
+        public static Icon Role => Get("role", g => { Person(g, 1, Color.FromArgb(120, 120, 120)); Person(g, 7, Color.FromArgb(51, 103, 145)); });
+
+        private static void Person(Graphics g, int x, Color c)
+        {
+            using (var b = new SolidBrush(c))
+            {
+                g.FillEllipse(b, x + 2, 2, 5, 5);
+                g.FillPie(b, x, 8, 9, 12, 180, 180);
+            }
+        }
+
+        public static Icon Agent => Get("agent", g =>
+        {
+            using (var p = new Pen(Color.FromArgb(51, 103, 145), 2)) { g.DrawEllipse(p, 2, 2, 12, 12); g.DrawLine(p, 8, 8, 8, 4); g.DrawLine(p, 8, 8, 11, 10); }
+        });
+        public static Icon Job => Get("job", g =>
+        {
+            using (var b = new SolidBrush(Color.FromArgb(70, 120, 180))) g.FillRectangle(b, 2, 3, 12, 11);
+            using (var p = new Pen(Color.White, 1)) { g.DrawLine(p, 4, 7, 12, 7); g.DrawLine(p, 4, 10, 10, 10); }
+        });
         public static Icon Message => Get("message", g =>
         {
             using (var b = new SolidBrush(Color.Gray)) g.FillEllipse(b, 5, 5, 6, 6);

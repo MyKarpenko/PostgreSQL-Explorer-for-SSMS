@@ -12,8 +12,11 @@ An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSM
 |---|---|
 | **Registered Servers** | **Tools / View > PostgreSQL Registered Servers**: PostgreSQL > Local Server Groups > nested groups > servers. New / Edit / Duplicate / Delete, **Move To** (right-click) or **drag & drop** servers and groups between groups, Rename / Delete Group, Test Connection, Export (JSON, never includes passwords). |
 | **Import Registered Servers** | Bring in your existing connections from **pgAdmin 4**, **DataGrip**, **DBeaver** or another PostgreSQL Explorer export. You preview them first and tick what to import, and re-importing updates entries in place. |
-| **Object Explorer** | A connected server is added as a root node in SSMS's own Object Explorer: Server > Databases > Schemas / System Schemas > Tables, Views, Materialized Views, Functions, Sequences > Columns (PK / type / nullability) and Indexes (method, size, INVALID). |
-| **Context menus** | New Query, Select Top 1000 Rows, Count Rows, Size / Stats, Script as SELECT, Script CREATE (views, functions, indexes), Refresh, Copy name, Disconnect. |
+| **Object Explorer** | A connected server is added as a root node in SSMS's own Object Explorer: Server > Databases > Schemas / System Schemas / Extensions > Tables, Views, Materialized Views, Foreign Tables, Functions, Procedures, Trigger Functions, Aggregates, Sequences, Types, Domains. Tables expand to Columns (PK / FK / type / nullability), Keys, Constraints, Indexes (method, size, **clustered**, INVALID), Triggers and Partitions; the table tooltip says whether it is clustered (`CLUSTER ... USING`) or a plain heap. Server > **Security** > Users / Roles / System Roles, and **PostgreSQL Agent** (pg_cron jobs). |
+| **Context menus** | New Query, Select Top 1000 Rows, Count Rows, Size / Stats, **Script X as CREATE / DROP / DROP And CREATE** for tables (with or without indexes), indexes (one or all), keys, constraints, triggers, sequences, types, domains, functions, procedures, extensions, users and roles; Maintenance (VACUUM, ANALYZE, REINDEX CONCURRENTLY, CLUSTER, REFRESH MATERIALIZED VIEW) to a query window; database **Reports** (sequence usage, table size and vacuum status, unused / invalid indexes, privileges by role); Refresh, Copy name, Disconnect. |
+| **Properties dialogs** | SSMS-style dialogs (page list, **Script** drop-down, a live **SQL** page as in pgAdmin, OK / Cancel) for the **server** (general info, installed extensions and preload libraries, vacuum settings, all settings, vacuum activity and wraparound age, PostgreSQL Agent setup), **tables** (rename / schema / owner / comment, columns, constraints, indexes, size and tuple stats, **effective autovacuum settings** you can edit per table, permissions grid), **sequences**, **users and roles**, and **jobs**. **New Table** and **New User / New Role** too. Every change can be scripted first; OK applies the same script. |
+| **Users and roles** | pgAdmin's pages (General, Definition, Privileges, Membership, Parameters) plus **Database Access**: pick schemas and an access level and it grants on existing objects **and future ones**, via `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA ...` for the roles that actually create objects there. **Securables** (object privileges grid) and **Default Privileges** pages edit grants directly. Passwords are hashed client-side to a SCRAM-SHA-256 verifier, so the plain password never reaches the script, server logs or `pg_stat_statements`. |
+| **PostgreSQL Agent** | SQL Server Agent-style jobs on **pg_cron**: Jobs folder, New Job / Job Properties (General, Steps, Schedules with presets and a plain-English description, History), enable / disable, script as CREATE / DROP, job history from `cron.job_run_details`. Server Properties > PostgreSQL Agent scripts the setup (`shared_preload_libraries`, `cron.database_name`, `CREATE EXTENSION`); on Amazon RDS / Aurora it tells you what to set in the parameter group. |
 | **Query window** | Tabbed like `SQLQueryN.sql`. Execute the selection or the whole script, Cancel, switch database, multiple result grids, a Messages tab (NOTICEs, row counts, errors with DETAIL / HINT / POSITION), elapsed time, a max-rows cap, and NULLs highlighted. Right-click a result grid for **Copy** (Ctrl+C), **Copy with Headers** (Ctrl+Shift+C), Copy Column Names, **Select All**, **View Value...** (also double-click; pretty-prints JSON) and **Save Results As...** (CSV, tab-delimited or JSON; headers follow SSMS's *Include column headers when saving the results*). |
 | **Execution plans** | **Estimated Plan** (Ctrl+L) and **Include Actual Plan** (Ctrl+M), as in SSMS. Graphical plan with operator cost %, actual time, actual vs estimated rows, arrows sized by row count and warning icons, plus Properties, Text and JSON views. *Open in PEV2* is also available. |
 | **Format SQL** | **Format SQL** button, right-click menu or **Ctrl+K, Ctrl+Q** (as in SSMS 22.7+; Ctrl+K, Ctrl+D also works). This is a PostgreSQL-aware formatter that **follows your SSMS SQL Formatter settings** (*Tools > Options > SQL Formatter*): keyword / function / identifier casing, aligned or indented clause bodies, comma placement, indentation, multiline lists and new-line rules. Strings, `$tag$` bodies, quoted identifiers and comments are never changed. It formats the selection, or the whole script; Ctrl+Z undoes it. |
@@ -29,7 +32,7 @@ An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSM
 - **Merge results** (on by default): result set *N* from every server is combined into one grid. If one server returns a different column list, its rows are shown in a separate grid instead of failing the query.
 - **Server name** (on by default): adds a frozen `Server Name` column at the front.
 - **Database**: by default each server uses its registration's initial database. Type a database name to use the same one on every server.
-- Up to 8 servers run at the same time. Each server keeps its own session, so `SET` and temp tables persist between executions. Messages are prefixed with the server name, and the summary line reports *completed on X of N servers*.
+- Every server in the group runs; **Parallel** in the toolbar (default 32) caps how many run at the same time, and the status bar counts *N/total done*. 100+ servers is fine. Each server keeps its own session, so `SET` and temp tables persist between executions. Messages are prefixed with the server name, and the summary line reports *completed on X of N servers*.
 - Write mode is only available when **every** server in the group allows writes, and each execution asks for confirmation.
 
 ## Execution plans
@@ -93,6 +96,10 @@ Right-click a server or database (Object Explorer) or a registration (*Connect >
 Imported entries go under a group named after the tool (`DataGrip/...`, `pgAdmin/...`, `DBeaver/...`).
 
 **Passwords are never imported.** The importers only read the connection definitions your own tools saved on your machine, and they never read or decrypt any stored password. Secrets Manager and IAM entries connect with your AWS profile. Password entries prompt on first connect, and you can tick *Remember password* to save it to Windows Credential Manager.
+
+## Changing things: Script first, OK second
+
+Every properties and New dialog builds a change script from what you edited. **Script > Script Action to New Query Window / Clipboard** and the **SQL** page show it; **OK** runs the same statements (one transaction per database, ALTER SYSTEM outside a transaction) after a confirmation. On a read-only registration OK offers to open the script instead. Nothing is written until you press OK on a registration with *Allow write sessions*.
 
 ## Read-only by default
 
@@ -214,7 +221,9 @@ The project compiles against `SqlWorkbench.Interfaces.dll`, `ObjectExplorer.dll`
 - The query editor is a plain monospace text box, with no syntax highlighting or IntelliSense yet.
 - F5 / Ctrl+E may be claimed by the SSMS shell before the hosted control sees them. The **Execute** button always works.
 - Query windows are transient and are not restored on restart.
-- Ideas: plans in multi-server windows, plan comparison, a `pg_stat_activity` activity monitor, and bulk registration from Secrets Manager.
+- The New Table dialog creates tables; changing the columns of an existing table (a full table designer) isn't there yet.
+- PostgreSQL Agent was tested against its SQL and the catalog queries, not yet against a live pg_cron install.
+- Ideas (several from pgAdmin): Dependencies / Dependents, Search Objects, a Grant Wizard for many objects at once, server logs through the RDS API, export via `COPY TO STDOUT`, Schema Diff, plans in multi-server windows, and bulk registration from Secrets Manager.
 
 ## License
 

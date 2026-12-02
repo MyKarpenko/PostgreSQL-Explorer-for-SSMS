@@ -24,7 +24,9 @@ namespace SsmsPgExplorer.Query
     internal sealed class QueryControl : UserControl
     {
         private const string PerServerDefaultDb = "(each server's initial database)";
-        private const int MaxParallelServers = 8;
+        // Group queries run on every server; this only caps how many sessions are opened / running at once
+        // (IAM tokens and Secrets Manager lookups each spawn aws.exe). Adjustable in the toolbar.
+        private const int DefaultParallelServers = 32;
         private static readonly Color MultiServerStatus = Color.FromArgb(198, 40, 130); // SSMS uses a pink bar for group queries
 
         private readonly List<ServerRegistration> _servers;
@@ -81,6 +83,7 @@ namespace SsmsPgExplorer.Query
         private readonly ToolStripButton _readOnly = new ToolStripButton("Read-only") { CheckOnClick = true, Checked = true };
         private readonly ToolStripButton _merge = new ToolStripButton("Merge results") { CheckOnClick = true, Checked = true, ToolTipText = "Union result set N from every server into one grid" };
         private readonly ToolStripButton _addServer = new ToolStripButton("Server name") { CheckOnClick = true, Checked = true, ToolTipText = "Add a leading Server Name column" };
+        private readonly ToolStripTextBox _parallel = new ToolStripTextBox { Text = DefaultParallelServers.ToString(), Width = 40, ToolTipText = "How many servers run at the same time (every server in the group runs; 1-256)" };
         private readonly ToolStripTextBox _maxRows = new ToolStripTextBox { Text = "10000", Width = 60, ToolTipText = "Max rows materialised per result set (per server)" };
         private readonly StatusStrip _status = new StatusStrip { SizingGrip = false };
         private readonly ToolStripStatusLabel _state = new ToolStripStatusLabel("Ready") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -122,7 +125,7 @@ namespace SsmsPgExplorer.Query
                 _tips.SetToolTip(_actualPlan, "Include Actual Execution Plan (Ctrl+M): Execute runs EXPLAIN (ANALYZE, COSTS, VERBOSE, BUFFERS, FORMAT JSON). " +
                                               "The query IS executed; data-changing statements run inside BEGIN ... ROLLBACK.");
             }
-            if (_multi) _bar.Items.AddRange(new ToolStripItem[] { _merge, _addServer, new ToolStripSeparator() });
+            if (_multi) _bar.Items.AddRange(new ToolStripItem[] { _merge, _addServer, new ToolStripSeparator(), new ToolStripLabel("Parallel:"), _parallel, new ToolStripSeparator() });
             _bar.Items.AddRange(new ToolStripItem[] { new ToolStripLabel("Max rows:"), _maxRows });
 
             _execute.FlatAppearance.BorderSize = 0;
@@ -417,6 +420,10 @@ namespace SsmsPgExplorer.Query
             if (string.IsNullOrWhiteSpace(sql)) return;
             if (_actualPlan.Checked && !_multi) { RunPlans(sql, actual: true); return; }
             if (!int.TryParse(_maxRows.Text, out var maxRows) || maxRows <= 0) maxRows = 10000;
+            if (!int.TryParse(_parallel.Text, out var parallel) || parallel <= 0) parallel = DefaultParallelServers;
+            parallel = Math.Max(1, Math.Min(Math.Min(parallel, 256), _servers.Count));
+            var total = _servers.Count;
+            var done = 0;
             var merge = _merge.Checked;
             var addServer = _addServer.Checked;
             var readOnly = ReadOnlySession;
@@ -446,12 +453,12 @@ namespace SsmsPgExplorer.Query
                 existing[s] = _sessions.TryGetValue(SessionKey(s), out var c) && c.State == ConnectionState.Open ? c : null;
                 dbFor[s] = DatabaseFor(s);
             }
-            Diagnostics.Log.Info($"execute: {_servers.Count} server(s), readOnly={readOnly}, sql length={sql.Length}");
+            Diagnostics.Log.Info($"execute: {_servers.Count} server(s), parallel={parallel}, readOnly={readOnly}, sql length={sql.Length}");
 
             ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
             {
                 await TaskScheduler.Default;
-                var gate = new SemaphoreSlim(MaxParallelServers);
+                var gate = new SemaphoreSlim(parallel);
                 var opened = new System.Collections.Concurrent.ConcurrentDictionary<string, NpgsqlConnection>();
 
                 async Task<(ServerRegistration, QueryRunner.Result)> RunOne(ServerRegistration server)
@@ -475,7 +482,13 @@ namespace SsmsPgExplorer.Query
                         r.Messages.Add(ex is OperationCanceledException ? "Cancelled." : ConnectionFactory.Describe(ex));
                         return (server, r);
                     }
-                    finally { gate.Release(); }
+                    finally
+                    {
+                        gate.Release();
+                        var n = Interlocked.Increment(ref done);
+                        if (_multi && !IsDisposed)
+                            try { BeginInvoke((Action)(() => { if (_cts != null) _state.Text = $"Executing query on {total} servers... {n}/{total} done"; })); } catch (InvalidOperationException) { }
+                    }
                 }
 
                 var perServer = await Task.WhenAll(_servers.Select(RunOne)).ConfigureAwait(false);
