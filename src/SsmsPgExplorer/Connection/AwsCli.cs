@@ -26,7 +26,7 @@ namespace SsmsPgExplorer.Connection
         {
             var args = new List<string> { "secretsmanager", "get-secret-value", "--secret-id", secretId, "--query", "SecretString", "--output", "text" };
             AddCommon(args, profile, region);
-            var json = (await RunAsync(args, ct)).Trim();
+            var json = (await RunWithLoginAsync(args, profile, ct)).Trim();
 
             using (var doc = JsonDocument.Parse(json))
             {
@@ -54,7 +54,33 @@ namespace SsmsPgExplorer.Connection
         {
             var args = new List<string> { "rds", "generate-db-auth-token", "--hostname", host, "--port", port.ToString(), "--username", user };
             AddCommon(args, profile, region);
-            return (await RunAsync(args, ct)).Trim();
+            return (await RunWithLoginAsync(args, profile, ct)).Trim();
+        }
+
+        /// <summary>Runs an AWS call; on an expired SSO session offers to sign in, then retries once.</summary>
+        private static async Task<string> RunWithLoginAsync(IList<string> args, string profile, CancellationToken ct)
+        {
+            try
+            {
+                return await RunAsync(args, ct).ConfigureAwait(false);
+            }
+            catch (SsoExpiredException ex)
+            {
+                if (!await SsoLogin.EnsureAsync(ex.Profile, ct).ConfigureAwait(false)) throw;
+                return await RunAsync(args, ct).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Runs <c>aws sso login</c> (opens the browser) and waits for the user to approve it.</summary>
+        public static async Task SsoLoginAsync(string profile, TimeSpan timeout)
+        {
+            var args = new List<string> { "sso", "login" };
+            AddCommon(args, profile, null);
+            using (var cts = new CancellationTokenSource(timeout))
+            {
+                try { await RunAsync(args, cts.Token, timeout, detectSso: false).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw new InvalidOperationException($"aws sso login timed out after {timeout.TotalMinutes:0} minutes."); }
+            }
         }
 
         private static void AddCommon(List<string> args, string profile, string region)
@@ -77,7 +103,9 @@ namespace SsmsPgExplorer.Connection
                 ?? throw new InvalidOperationException("AWS CLI v2 (aws.exe) not found on PATH or in Program Files\\Amazon\\AWSCLIV2.");
         }
 
-        private static async Task<string> RunAsync(IList<string> args, CancellationToken ct)
+        private static Task<string> RunAsync(IList<string> args, CancellationToken ct) => RunAsync(args, ct, TimeSpan.FromSeconds(60), detectSso: true);
+
+        private static async Task<string> RunAsync(IList<string> args, CancellationToken ct, TimeSpan limit, bool detectSso)
         {
             var psi = new ProcessStartInfo(FindAws())
             {
@@ -92,7 +120,7 @@ namespace SsmsPgExplorer.Connection
             using (var p = new Process { StartInfo = psi, EnableRaisingEvents = true })
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                timeout.CancelAfter(limit);
                 var exited = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 p.Exited += (s, e) => exited.TrySetResult(true);
                 p.Start();
@@ -106,13 +134,25 @@ namespace SsmsPgExplorer.Connection
                 var error = await stderr.ConfigureAwait(false);
                 if (p.ExitCode != 0)
                 {
-                    var hint = error.IndexOf("sso", StringComparison.OrdinalIgnoreCase) >= 0 || error.IndexOf("expired", StringComparison.OrdinalIgnoreCase) >= 0
-                        ? $"{Environment.NewLine}{Environment.NewLine}SSO session likely expired: aws sso login --profile {ProfileOf(args)}"
-                        : "";
-                    throw new InvalidOperationException($"aws {args[0]} {args[1]} failed (exit {p.ExitCode}): {error.Trim()}{hint}");
+                    var message = $"aws {args[0]} {args[1]} failed (exit {p.ExitCode}): {error.Trim()}";
+                    if (detectSso && LooksLikeSsoExpired(error))
+                        throw new SsoExpiredException(ProfileValue(args), $"{message}{Environment.NewLine}{Environment.NewLine}SSO session expired: aws sso login --profile {ProfileOf(args)}");
+                    throw new InvalidOperationException(message);
                 }
                 return output;
             }
+        }
+
+        private static bool LooksLikeSsoExpired(string error)
+        {
+            bool Has(string s) => error.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0;
+            return Has("sso") && (Has("expired") || Has("refresh failed") || Has("UnauthorizedSSOToken") || Has("Error loading SSO Token") || Has("sso login"));
+        }
+
+        private static string ProfileValue(IList<string> args)
+        {
+            var i = args.IndexOf("--profile");
+            return i >= 0 && i + 1 < args.Count ? args[i + 1] : "";
         }
 
         private static string ProfileOf(IList<string> args)

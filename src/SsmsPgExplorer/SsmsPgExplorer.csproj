@@ -68,6 +68,7 @@
     <Compile Include="Model\ServerStore.cs" />
     <Compile Include="Connection\CredentialStore.cs" />
     <Compile Include="Connection\AwsCli.cs" />
+    <Compile Include="Connection\SsoLogin.cs" />
     <Compile Include="Connection\ConnectionFactory.cs" />
     <Compile Include="Connection\PgCatalog.cs" />
     <Compile Include="ObjectExplorer\Icons.cs" />
