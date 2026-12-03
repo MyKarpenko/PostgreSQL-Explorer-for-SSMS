@@ -87,7 +87,8 @@ FROM cron.job_run_details d WHERE d.jobid = @id ORDER BY d.runid DESC LIMIT 100"
             var bottom = new Panel { Dock = DockStyle.Fill };
             bottom.Controls.Add(_runs);
             bottom.Controls.Add(_runsTitle);
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 5 };
+            // Not a tab stop: focus belongs in the grids, not the splitter.
+            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 5, TabStop = false };
             split.Panel1.Controls.Add(_jobs);
             split.Panel2.Controls.Add(bottom);
             Load += (s, e) => { try { split.SplitterDistance = Math.Max(120, (int)(split.Height * 0.6)); } catch { } };
@@ -96,6 +97,7 @@ FROM cron.job_run_details d WHERE d.jobid = @id ORDER BY d.runid DESC LIMIT 100"
             Controls.Add(split);
             Controls.Add(_bar);
             Controls.Add(_status);
+            ActiveControl = _jobs;
 
             _jobs.DataBindingComplete += (s, e) =>
             {

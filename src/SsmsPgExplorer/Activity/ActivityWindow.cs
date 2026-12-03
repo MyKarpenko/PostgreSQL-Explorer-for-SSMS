@@ -27,7 +27,7 @@ namespace SsmsPgExplorer.Activity
             var id = 5000 + Interlocked.Increment(ref _next);
             Pending[id] = new Context { Server = server, Database = string.IsNullOrWhiteSpace(database) ? server.Database : database };
             Titles[id] = $"Activity Monitor - {server.DisplayName}";
-            UI.ToolWindowPlacement.ShowAsDocument(await ShowAsync(id, create: true));
+            await UI.ToolWindowPlacement.ShowAsDocumentAsync(typeof(Pane), id);
         }
 
         public override string GetTitle(int toolWindowId) =>

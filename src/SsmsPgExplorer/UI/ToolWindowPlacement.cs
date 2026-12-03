@@ -1,28 +1,43 @@
-using Microsoft.VisualStudio;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms.Integration;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 
 namespace SsmsPgExplorer.UI
 {
     /// <summary>
-    /// Keeps document-style tool windows (query, Activity Monitor, Job Activity Monitor) in the document well.
-    /// A transient tool window can otherwise dock into the active tool window's group (Object Explorer),
-    /// and closing it then collapses that group.
+    /// Opens document-style tool windows (query, Activity Monitor, Job Activity Monitor) in the document well,
+    /// and makes the shell notice that focus moved to them.
     /// </summary>
     internal static class ToolWindowPlacement
     {
-        public static void ShowAsDocument(ToolWindowPane pane)
+        public static async Task ShowAsDocumentAsync(Type paneType, int id)
         {
-            ThreadHelper.ThrowIfNotOnUIThread();
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            // Create hidden and switch to MDI before the first Show, so the frame never lands in the active tool window's slot.
+            var pane = await SsmsPgExplorerPackage.Instance.FindToolWindowAsync(paneType, id, true, CancellationToken.None);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             if (!(pane?.Frame is IVsWindowFrame frame)) return;
-            try
+            frame.SetProperty((int)__VSFPROPID.VSFPROPID_FrameMode, VSFRAMEMODE.VSFM_MdiChild);
+            frame.Show();
+
+            // Focus that goes straight into a WinForms HWND isn't seen by WPF, so an auto-hidden Object Explorer flyout the
+            // window was opened from stays out (drawn under our content, still taking clicks) for several seconds.
+            // Once the current input is processed, give the WPF host keyboard focus as well.
+            void Focus(object s, EventArgs e)
             {
-                if (ErrorHandler.Succeeded(frame.GetProperty((int)__VSFPROPID.VSFPROPID_FrameMode, out var mode))
-                    && mode is int m && m != (int)VSFRAMEMODE.VSFM_MdiChild)
-                    frame.SetProperty((int)__VSFPROPID.VSFPROPID_FrameMode, VSFRAMEMODE.VSFM_MdiChild);
+                System.Windows.Forms.Application.Idle -= Focus;
+                ThreadHelper.ThrowIfNotOnUIThread();
                 frame.Show();
+                if (pane.Content is WindowsFormsHost host)
+                {
+                    System.Windows.Input.Keyboard.Focus(host);
+                    if (host.Child != null && !host.Child.ContainsFocus) host.Child.Focus();
+                }
             }
-            catch { /* placement is cosmetic */ }
+            System.Windows.Forms.Application.Idle += Focus;
         }
     }
 }

@@ -292,9 +292,17 @@ namespace SsmsPgExplorer.ObjectExplorer
         private static void OnNodeMouseDoubleClick(object sender, TreeNodeMouseClickEventArgs e)
         {
             if (e.Button != MouseButtons.Left || !(e.Node is PgNode pg) || pg.IsFolderLike) return;
-            // Run after OE finishes the double-click, so the window we open isn't docked with or hidden behind OE.
-            if (sender is Control c && c.IsHandleCreated) c.BeginInvoke(new Action(pg.DoDefaultAction));
-            else pg.DoDefaultAction();
+            // Run once the button is released, so OE has finished handling the click before a window opens.
+            var wait = new Timer { Interval = 30 };
+            var ticks = 0;
+            wait.Tick += (s, a) =>
+            {
+                if (Control.MouseButtons != MouseButtons.None && ++ticks < 100) return;
+                wait.Stop();
+                wait.Dispose();
+                pg.DoDefaultAction();
+            };
+            wait.Start();
         }
     }
 }

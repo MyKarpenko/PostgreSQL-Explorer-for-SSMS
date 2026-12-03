@@ -27,7 +27,7 @@ namespace SsmsPgExplorer.Activity
             var id = 7000 + Interlocked.Increment(ref _next);
             Pending[id] = new Context { Server = server, CronDatabase = cronDatabase };
             Titles[id] = $"Job Activity Monitor - {server.DisplayName}";
-            UI.ToolWindowPlacement.ShowAsDocument(await ShowAsync(id, create: true));
+            await UI.ToolWindowPlacement.ShowAsDocumentAsync(typeof(Pane), id);
         }
 
         public override string GetTitle(int toolWindowId) =>
@@ -46,7 +46,8 @@ namespace SsmsPgExplorer.Activity
             return Task.FromResult<FrameworkElement>(new WindowsFormsHost { Child = new JobActivityControl(ctx.Server, ctx.CronDatabase) });
         }
 
-        [Guid("B7D2E4A9-3C61-4F58-8E1A-6A9C5D2F7B34")]
+        // New GUID in 0.7.4: windows under the old one could inherit a saved position inside Object Explorer's auto-hide group.
+        [Guid("810FA6FE-9691-4772-A026-7B4CE0B6AFFA")]
         internal sealed class Pane : ToolkitToolWindowPane
         {
             public Pane() { BitmapImageMoniker = KnownMonikers.Timer; }

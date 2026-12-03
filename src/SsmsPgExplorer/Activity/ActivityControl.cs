@@ -129,7 +129,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
             _allBackends.CheckedChanged += (s, e) => RefreshNow();
             _filter.TextChanged += (s, e) => ApplyFilter();
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 5 };
+            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 5, TabStop = false };
             split.Panel1.Controls.Add(_grid);
             split.Panel2.Controls.Add(_queryText);
             Load += (s, e) => { try { split.SplitterDistance = Math.Max(120, (int)(split.Height * 0.72)); } catch { } };
