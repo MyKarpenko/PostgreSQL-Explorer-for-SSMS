@@ -17,6 +17,22 @@ namespace SsmsPgExplorer.Admin
         {
             public bool Preloaded, Running, IsRds, Available, RestartPending;
             public string CronDatabase, ExtensionVersion, PreloadLibraries, PendingLibraries, PendingSource;
+            public string Platform = "unknown OS", BinDir, VersionText;
+            public int Major;
+            /// <summary>shared_preload_libraries in the config files differs from what the server runs with.</summary>
+            public bool RestartNeeded => PreloadPending || RestartPending;
+
+            /// <summary>What to do next, in order (SQL Server Agent has no equivalent: Postgres needs a package, a preload and a restart).</summary>
+            public List<string> NextSteps()
+            {
+                var n = new List<string>();
+                if (Installed) return n;
+                if (!Available && !Preloaded) n.Add("Install the pg_cron package on the server: 'Install steps...' (or 'Build and install on this machine')");
+                if (!Preloaded && !PreloadPending) n.Add("Tick 'Enable' and press OK: adds pg_cron to shared_preload_libraries");
+                if (!Preloaded) n.Add("RESTART PostgreSQL" + (PreloadPending ? " (pending now)" : ""));
+                n.Add($"Press OK here again: CREATE EXTENSION pg_cron in '{CronDatabase}'");
+                return n;
+            }
             public bool Installed => ExtensionVersion != null;
             /// <summary>pg_cron is in shared_preload_libraries in the config files but the server hasn't been restarted yet.</summary>
             public bool PreloadPending => !Preloaded && HasCron(PendingLibraries);
@@ -28,8 +44,9 @@ namespace SsmsPgExplorer.Admin
                 (PendingSource == null || PendingSource.EndsWith("postgresql.auto.conf", StringComparison.OrdinalIgnoreCase));
             public string Summary =>
                 Dangerous ? "DANGER: pg_cron is set to load at the next restart, but the pg_cron package isn't installed: PostgreSQL will NOT start. " +
-                            (CanUndoPending ? "Untick 'Enable' and press OK to undo it." : $"Remove pg_cron from shared_preload_libraries in {PendingSource}.")
-                : !Preloaded && !Available ? "pg_cron isn't installed on this server: no pg_cron in pg_available_extensions. Install the pg_cron package for this PostgreSQL version first (there's no official Windows build)."
+                            "Install the package before restarting, or " +
+                            (CanUndoPending ? "untick 'Enable' and press OK to undo it." : $"remove pg_cron from shared_preload_libraries in {PendingSource}.")
+                : !Preloaded && !Available ? "pg_cron isn't installed on this server (not in pg_available_extensions). Install the package first: see 'Install steps...'."
                 : PreloadPending ? "pg_cron is configured; RESTART PostgreSQL to load it, then reopen this page and press OK to create the extension"
                 : !Preloaded ? "pg_cron is installed but not loaded (not in shared_preload_libraries)"
                 : !Installed ? $"pg_cron is loaded but the extension isn't created in '{CronDatabase}'"
@@ -46,13 +63,23 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
        EXISTS (SELECT 1 FROM pg_stat_activity WHERE backend_type = 'pg_cron launcher' OR application_name = 'pg_cron scheduler')::text AS running,
        EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_superuser')::text AS rds,
        EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron')::text AS available,
-       (SELECT pending_restart::text FROM pg_settings WHERE name = 'shared_preload_libraries') AS pending", ct))[0];
+       (SELECT pending_restart::text FROM pg_settings WHERE name = 'shared_preload_libraries') AS pending,
+       version() AS version, (current_setting('server_version_num')::int / 10000)::text AS major", ct))[0];
             var s = new Status
             {
                 Preloaded = r["preloaded"] == "true", PreloadLibraries = r["libs"], Running = r["running"] == "true", IsRds = r["rds"] == "true",
                 CronDatabase = string.IsNullOrEmpty(r["cron_db"]) ? "postgres" : r["cron_db"],
                 Available = r["available"] == "true", RestartPending = r["pending"] == "true",
+                VersionText = r["version"], Major = int.TryParse(r["major"], out var mj) ? mj : 0,
             };
+            s.Platform = PlatformOf(s.VersionText);
+            try
+            {
+                // pg_config is superuser-only by default; BINDIR locates the install to build pg_cron against.
+                var c = await Db.QueryAsync(reg, null, "SELECT setting FROM pg_config WHERE name = 'BINDIR'", ct);
+                s.BinDir = c.FirstOrDefault()?["setting"];
+            }
+            catch (Exception ex) { Diagnostics.Log.Info("pg_cron status: pg_config: " + ex.Message); }
             if (!s.Preloaded)
             {
                 // What the config files say now (read on every query, no reload needed): shows a preload waiting for a restart.
@@ -90,6 +117,19 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
         /// A single <c>'a,b'</c> is stored as ONE quoted name ("a,b") and the server won't start.
         /// </summary>
         private static string ListLiterals(IEnumerable<string> names) => string.Join(", ", names.Select(Db.Lit));
+
+        /// <summary>The server's platform from version(), e.g. "... compiled by Visual C++ ..." or "... (Debian 16.4-1.pgdg120+1) ...".</summary>
+        internal static string PlatformOf(string version)
+        {
+            var v = version ?? "";
+            bool Has(string x) => v.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (Has("Visual C++") || Has("mingw") || Has("windows")) return "Windows";
+            if (Has("debian") || Has("ubuntu")) return "Debian / Ubuntu";
+            if (Has("red hat") || Has(".el") || Has("rocky") || Has("centos") || Has("fedora") || Has("amazon")) return "RHEL / Rocky / Fedora / Amazon Linux";
+            if (Has("apple") || Has("darwin")) return "macOS";
+            if (Has("linux")) return "Linux";
+            return "unknown OS";
+        }
 
         private static bool HasCron(string libs) =>
             (libs ?? "").Split(',').Any(x => x.Trim().Trim('"').Equals("pg_cron", StringComparison.OrdinalIgnoreCase));
@@ -165,11 +205,16 @@ LIMIT 500;";
             if (!s.Installed)
             {
                 steps.Add(new ScriptStep(s.CronDatabase, "CREATE EXTENSION IF NOT EXISTS pg_cron"));
-                steps.Add(new ScriptStep(s.CronDatabase,
-                    "-- Optional: let a non-superuser role manage its own jobs:\r\n--   GRANT USAGE ON SCHEMA cron TO some_role;\r\nSELECT 1"));
             }
             return steps;
         }
+
+        /// <summary>
+        /// Lets a non-superuser schedule its own jobs (cron.schedule / cron.unschedule / its rows in cron.job and
+        /// cron.job_run_details). Jobs run as the role that scheduled them.
+        /// </summary>
+        public static ScriptStep GrantStep(string cronDatabase, string role) =>
+            new ScriptStep(cronDatabase, $"GRANT USAGE ON SCHEMA cron TO {Db.Role(role)}");
 
         /// <summary>Takes back a pg_cron preload that hasn't taken effect yet (restores the libraries the server runs with).</summary>
         public static List<ScriptStep> UndoPendingSteps(Status s)

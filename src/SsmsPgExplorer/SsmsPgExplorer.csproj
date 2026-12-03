@@ -124,6 +124,7 @@
     <Compile Include="Admin\RoleDialog.cs" />
     <Compile Include="Admin\SequencePropertiesDialog.cs" />
     <Compile Include="Admin\CronAgent.cs" />
+    <Compile Include="Admin\CronInstall.cs" />
     <Compile Include="Admin\JobDialog.cs" />
     <Compile Include="Diagnostics\Log.cs" />
     <Compile Include="Import\Importers.cs" />

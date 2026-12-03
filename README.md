@@ -141,7 +141,7 @@ Every properties and New dialog builds a change script from what you edited. **S
 <img src="docs/screenshots/users-folder.png" alt="Security > Users showing the new user" width="240">
 </p>
 
-**PostgreSQL Agent** (pg_cron) has its own Object Explorer node. **Server Properties > PostgreSQL Agent** shows whether the server is ready and walks through enabling it. PostgreSQL needs a restart between the two steps: OK adds pg_cron to `shared_preload_libraries`, and after the restart OK again creates the extension. If the server doesn't have the pg_cron package installed, the page says so and won't enable it, because preloading a missing library stops PostgreSQL from starting.
+**PostgreSQL Agent** (pg_cron) has its own Object Explorer node, with jobs, job history (`cron.job_run_details`) and job properties. **Server Properties > PostgreSQL Agent** shows where the server is and numbered **Next steps**, including a clear **Restart needed** line. PostgreSQL needs three things, in order: the pg_cron package on the server, pg_cron in `shared_preload_libraries` plus a restart, then `CREATE EXTENSION`. **Install steps...** opens the commands for the server's platform (PGDG `apt` / `yum` packages, a source build, or the RDS parameter group). On Windows there's no prebuilt DLL, but pg_cron 1.6.8+ builds natively: for a server on this machine, **Build and install on this machine** builds it with your Visual Studio C++ tools in an Administrator prompt you approve, then offers to restart the service. OK then adds the preload, and after the restart OK again creates the extension and, if you pick one, runs `GRANT USAGE ON SCHEMA cron` for a role that should schedule its own jobs. If pg_cron is set to load at the next restart but the package is missing, the page says PostgreSQL won't start and lets you undo it.
 
 <p>
 <img src="docs/screenshots/server-properties-agent.png" alt="Server Properties, PostgreSQL Agent page with the pg_cron status" width="560">
@@ -273,7 +273,7 @@ The project compiles against `SqlWorkbench.Interfaces.dll`, `ObjectExplorer.dll`
 - F5 / Ctrl+E may be claimed by the SSMS shell before the hosted control sees them. The **Execute** button always works.
 - Query windows are transient and are not restored on restart.
 - The New Table dialog creates tables; changing the columns of an existing table (a full table designer) isn't there yet.
-- PostgreSQL Agent: pg_cron has no official Windows build, so on a Windows PostgreSQL the Agent page shows the package as missing and won't enable it (preloading a missing library stops the server from starting).
+- PostgreSQL Agent: SQL can't install the pg_cron package. Linux servers need the PGDG package; Windows servers need a source build (automated only when the server is on the same machine as SSMS).
 - Ideas (several from pgAdmin): Dependencies / Dependents, Search Objects, a Grant Wizard for many objects at once, server logs through the RDS API, export via `COPY TO STDOUT`, Schema Diff, plans in multi-server windows, and bulk registration from Secrets Manager.
 
 ## License
