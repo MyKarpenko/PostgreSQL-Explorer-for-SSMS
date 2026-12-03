@@ -7,7 +7,7 @@ namespace SsmsPgExplorer
         public const string Name = "PostgreSQL Explorer for SSMS";
         public const string Description = "Registered Servers, Object Explorer nodes and a query window for PostgreSQL inside SSMS 22. Read-only sessions by default.";
         public const string Language = "en-US";
-        public const string Version = "0.7.0";
+        public const string Version = "0.7.1";
         public const string Author = "MyKarpenko";
         public const string Tags = "SSMS;PostgreSQL;Postgres;Object Explorer;Registered Servers";
     }

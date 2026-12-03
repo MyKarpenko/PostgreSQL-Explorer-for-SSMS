@@ -604,8 +604,13 @@ WHERE c.oid = {Oid};";
             {
                 jobs,
                 new PgLeafNode(Server, s.CronDatabase, "Job Activity Monitor", Icons.Message, "Job Activity Monitor",
-                    tooltip: "Recent runs from cron.job_run_details",
-                    menu: items => items.Add("View Job History", null, (o, e) => Run(() => QueryWindow.OpenAsync(Server, s.CronDatabase, CronAgent.HistorySql(null), execute: true)))),
+                    tooltip: "Double-click: every job's status, last outcome, last and next run (cron.job, cron.job_run_details)",
+                    menu: items =>
+                    {
+                        items.Add("View Job Activity...", null, (o, e) => Run(() => Activity.JobActivityWindow.OpenAsync(Server, s.CronDatabase)));
+                        items.Add("View Job History in New Query Window", null, (o, e) => Run(() => QueryWindow.OpenAsync(Server, s.CronDatabase, CronAgent.HistorySql(null), execute: true)));
+                    },
+                    defaultAction: () => Run(() => Activity.JobActivityWindow.OpenAsync(Server, s.CronDatabase))),
             };
         }
 
@@ -682,15 +687,20 @@ WHERE c.oid = {Oid};";
         private readonly Icon _icon;
         private readonly string _copy;
         [NonSerialized] private readonly Action<ToolStripItemCollection> _menu;
+        [NonSerialized] private readonly Action _defaultAction;
 
-        public PgLeafNode(ServerRegistration reg, string db, string text, Icon icon, string copyText, string tooltip = null, Action<ToolStripItemCollection> menu = null)
+        public PgLeafNode(ServerRegistration reg, string db, string text, Icon icon, string copyText, string tooltip = null, Action<ToolStripItemCollection> menu = null,
+            Action defaultAction = null)
             : base(reg, db, text)
         {
             _icon = icon;
             _copy = copyText;
             _menu = menu;
+            _defaultAction = defaultAction;
             if (tooltip != null) ToolTipText = tooltip;
         }
+
+        public override void DoDefaultAction() { if (_defaultAction != null) _defaultAction(); else base.DoDefaultAction(); }
 
         private PgLeafNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
 

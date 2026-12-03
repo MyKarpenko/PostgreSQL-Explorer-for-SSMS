@@ -105,6 +105,10 @@
     <Compile Include="Scripting\TableScripter.cs" />
     <Compile Include="Activity\ActivityWindow.cs" />
     <Compile Include="Activity\HostMetrics.cs" />
+    <Compile Include="Activity\JobActivityWindow.cs" />
+    <Compile Include="Activity\JobActivityControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Activity\MetricTile.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -130,6 +134,7 @@
     <Compile Include="Admin\SequencePropertiesDialog.cs" />
     <Compile Include="Admin\CronAgent.cs" />
     <Compile Include="Admin\CronInstall.cs" />
+    <Compile Include="Admin\CronSchedule.cs" />
     <Compile Include="Admin\JobDialog.cs" />
     <Compile Include="Diagnostics\Log.cs" />
     <Compile Include="Import\Importers.cs" />

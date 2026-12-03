@@ -193,28 +193,12 @@ namespace SsmsPgExplorer.Admin
             if (steps.Count == 0) { DialogResult = DialogResult.OK; Close(); return; }
             if (!Server.AllowWrites)
             {
-                var r = MessageBox.Show(this,
-                    $"'{Server.DisplayName}' is registered read-only.\r\n\r\n" +
-                    $"Yes: allow writes for this registration (same as ticking \"Allow write sessions\" in Edit Registration) and apply the {steps.Count} statement(s).\r\n" +
-                    "No: open the change script in a new query window instead.",
-                    Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-                if (r == DialogResult.Cancel) return;
-                if (r == DialogResult.No)
+                var w = EnsureWritable(this, Server, Text, steps.Count, GetType().Name);
+                if (w == DialogResult.Cancel) return;
+                if (w == DialogResult.No)
                 {
                     OpenQuery(steps.Select(x => x.Database).FirstOrDefault(x => x != null) ?? Database, Db.ToText(steps, Server, ScriptTitle));
                     DialogResult = DialogResult.Cancel; Close();
-                    return;
-                }
-                try
-                {
-                    var stored = ServerStore.Find(Server.Id);
-                    if (stored != null) { stored.AllowWrites = true; ServerStore.Upsert(stored); }
-                    Server.AllowWrites = true;   // the instance the tree and query windows share
-                    Diagnostics.Log.Info($"registration '{Server.DisplayName}': write sessions allowed from {GetType().Name}");
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, "Couldn't save the registration: " + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
             }
@@ -238,6 +222,34 @@ namespace SsmsPgExplorer.Admin
                 MessageBox.Show(this, ConnectionFactory.Describe(ex), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally { UseWaitCursor = false; if (!IsDisposed) _ok.Enabled = true; }
+        }
+
+        /// <summary>
+        /// Read-only registration about to apply changes. Yes = allow writes for it (saved, like "Allow write sessions" in Edit Registration)
+        /// and go on; No = the caller opens the script instead; Cancel = do nothing.
+        /// </summary>
+        internal static DialogResult EnsureWritable(IWin32Window owner, ServerRegistration server, string title, int statements, string from)
+        {
+            if (server.AllowWrites) return DialogResult.Yes;
+            var r = MessageBox.Show(owner,
+                $"'{server.DisplayName}' is registered read-only.\r\n\r\n" +
+                $"Yes: allow writes for this registration (same as ticking \"Allow write sessions\" in Edit Registration) and apply the {statements} statement(s).\r\n" +
+                "No: open the change script in a new query window instead.",
+                title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (r != DialogResult.Yes) return r;
+            try
+            {
+                var stored = ServerStore.Find(server.Id);
+                if (stored != null) { stored.AllowWrites = true; ServerStore.Upsert(stored); }
+                server.AllowWrites = true;   // the instance the tree and query windows share
+                Diagnostics.Log.Info($"registration '{server.DisplayName}': write sessions allowed from {from}");
+                return DialogResult.Yes;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(owner, "Couldn't save the registration: " + ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return DialogResult.Cancel;
+            }
         }
 
         private static string Shorten(string sql)

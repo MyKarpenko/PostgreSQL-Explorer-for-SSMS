@@ -303,6 +303,14 @@ LIMIT 500;";
             var days = new[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
             if (f[2] == "*" && f[3] == "*" && int.TryParse(f[4], out var dow) && dow >= 0 && dow <= 7) return $"weekly on {days[dow]} at {At(f[1], f[0])}";
             if (f[3] == "*" && f[4] == "*" && int.TryParse(f[2], out var dom)) return $"monthly on day {dom} at {At(f[1], f[0])}";
+            if (f[3] == "*" && f[4] == "*" && f[2] == "$") return $"on the last day of the month at {At(f[1], f[0])}";
+            // Day-of-week lists / ranges: 1-5 -> weekdays, 0,6 -> Sun, Sat
+            if (f[2] == "*" && f[3] == "*" && System.Text.RegularExpressions.Regex.IsMatch(f[4], @"^[0-7](-[0-7])?(,[0-7](-[0-7])?)*$") && int.TryParse(f[1], out _) && int.TryParse(f[0], out _))
+            {
+                string Short(string d) => days[int.Parse(d)].Substring(0, 3);
+                var list = string.Join(", ", f[4].Split(',').Select(p => p.Contains("-") ? Short(p.Split('-')[0]) + "-" + Short(p.Split('-')[1]) : Short(p)));
+                return (f[4] == "1-5" ? "weekdays (Mon-Fri)" : "on " + list) + " at " + At(f[1], f[0]);
+            }
             return s + " (cron: minute hour day-of-month month day-of-week, GMT)";
         }
     }

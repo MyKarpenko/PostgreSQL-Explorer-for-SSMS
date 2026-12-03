@@ -17,6 +17,7 @@ namespace SsmsPgExplorer
     [ProvideToolWindow(typeof(RegisteredServersWindow.Pane), Style = VsDockStyle.Tabbed, Window = WindowGuids.SolutionExplorer)]
     [ProvideToolWindow(typeof(QueryWindow.Pane), MultiInstances = true, Style = VsDockStyle.MDI, Transient = true)]
     [ProvideToolWindow(typeof(Activity.ActivityWindow.Pane), MultiInstances = true, Style = VsDockStyle.MDI, Transient = true)]
+    [ProvideToolWindow(typeof(Activity.JobActivityWindow.Pane), MultiInstances = true, Style = VsDockStyle.MDI, Transient = true)]
     // Load at startup so connected Postgres servers can be (re)attached to Object Explorer without a click.
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
     [Guid(PackageGuids.guidSsmsPgExplorerPackageString)]
