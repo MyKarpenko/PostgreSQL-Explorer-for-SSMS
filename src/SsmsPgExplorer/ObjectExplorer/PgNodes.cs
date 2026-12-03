@@ -153,7 +153,7 @@ namespace SsmsPgExplorer.ObjectExplorer
             items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new ServerPropertiesDialog(Server)));
         }
 
-        public override void DoDefaultAction() => base.DoDefaultAction();
+        protected override void OnDefaultAction() => base.OnDefaultAction();
     }
 
     /// <summary>Generic folder ("Databases", "Tables", ...) whose children come from a loader.</summary>
@@ -566,7 +566,7 @@ WHERE c.oid = {Oid};";
             items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, _role, _login), _refreshParent));
         }
 
-        public override void DoDefaultAction() =>
+        protected override void OnDefaultAction() =>
             NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, _role, _login), _refreshParent);
     }
 
@@ -677,7 +677,7 @@ WHERE c.oid = {Oid};";
             items.Add("Properties", null, (o, e) => NodeMenus.ShowDialog(() => new JobDialog(Server, Database, _jobId), _refreshParent));
         }
 
-        public override void DoDefaultAction() => NodeMenus.ShowDialog(() => new JobDialog(Server, Database, _jobId), _refreshParent);
+        protected override void OnDefaultAction() => NodeMenus.ShowDialog(() => new JobDialog(Server, Database, _jobId), _refreshParent);
     }
 
     /// <summary>Column, index, constraint, trigger, type, extension ...</summary>
@@ -700,7 +700,7 @@ WHERE c.oid = {Oid};";
             if (tooltip != null) ToolTipText = tooltip;
         }
 
-        public override void DoDefaultAction() { if (_defaultAction != null) _defaultAction(); else base.DoDefaultAction(); }
+        protected override void OnDefaultAction() { if (_defaultAction != null) _defaultAction(); else base.OnDefaultAction(); }
 
         private PgLeafNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
 

@@ -83,6 +83,7 @@ namespace SsmsPgExplorer.ObjectExplorer
                     _addIcon = tt.GetMethod("AddIconToImageMap", inst, null, new[] { typeof(TreeNode) }, null);
                     _tree.BeforeExpand += OnBeforeExpand;
                     _tree.NodeMouseClick += OnNodeMouseClick;
+                    _tree.NodeMouseDoubleClick += OnNodeMouseDoubleClick;
                     _tree.Disposed += (s, e) => { _tree = null; Connected.Clear(); };
                 }
                 LastStatus = "attached";
@@ -99,6 +100,7 @@ namespace SsmsPgExplorer.ObjectExplorer
             if (_tree == null) return;
             _tree.BeforeExpand -= OnBeforeExpand;
             _tree.NodeMouseClick -= OnNodeMouseClick;
+            _tree.NodeMouseDoubleClick -= OnNodeMouseDoubleClick;
             _tree = null;
         }
 
@@ -284,6 +286,13 @@ namespace SsmsPgExplorer.ObjectExplorer
             if (e.Button != MouseButtons.Right || !(e.Node is PgNode pg)) return;
             _tree.SelectedNode = pg;
             pg.ShowContextMenu(_tree.PointToScreen(e.Location));
+        }
+
+        /// <summary>OE doesn't call DoDefaultAction on our leaf nodes; folders keep the tree's own expand / collapse.</summary>
+        private static void OnNodeMouseDoubleClick(object sender, TreeNodeMouseClickEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || !(e.Node is PgNode pg) || pg.IsFolderLike) return;
+            pg.DoDefaultAction();
         }
     }
 }

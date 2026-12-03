@@ -140,7 +140,20 @@ namespace SsmsPgExplorer.ObjectExplorer
             menu.Show(screenPos);
         }
 
-        public virtual void DoDefaultAction()
+        private static DateTime _lastDefaultAction;
+
+        /// <summary>Has children: double-click expands / collapses natively, so the bridge leaves it alone.</summary>
+        internal bool IsFolderLike => CanHaveChildren;
+
+        /// <summary>INodeWithMenu entry point and the bridge's double-click fallback; runs once even if both fire.</summary>
+        public void DoDefaultAction()
+        {
+            if ((DateTime.UtcNow - _lastDefaultAction).TotalMilliseconds < 600) return;
+            _lastDefaultAction = DateTime.UtcNow;
+            OnDefaultAction();
+        }
+
+        protected virtual void OnDefaultAction()
         {
             if (CanHaveChildren) { if (IsExpanded) Collapse(); else Expand(); }
         }
