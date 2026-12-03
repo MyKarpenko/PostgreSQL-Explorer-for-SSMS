@@ -19,6 +19,36 @@ namespace SsmsPgExplorer.Admin
             public string CronDatabase, ExtensionVersion, PreloadLibraries, PendingLibraries, PendingSource;
             public string Platform = "unknown OS", BinDir, VersionText;
             public int Major;
+
+            /// <summary>Managed service, or null when self-hosted. On a managed service SQL can't preload libraries.</summary>
+            public string Cloud;
+            /// <summary>Extension allow-list setting and its value (rds.allowed_extensions / azure.extensions), when the service has one.</summary>
+            public string AllowlistName, Allowlist;
+            public bool Managed => Cloud != null;
+            public bool IsAzure => Cloud == CloudAzure;
+            public bool IsCloudSql => Cloud == CloudGcp;
+            /// <summary>The allow-list exists and doesn't include pg_cron, so CREATE EXTENSION would be refused.</summary>
+            public bool AllowlistBlocks
+            {
+                get
+                {
+                    if (AllowlistName == null || Allowlist == null) return false;
+                    var v = Allowlist.Trim();
+                    if (v == "*") return false;
+                    if (v.Length == 0) return IsAzure; // Azure: empty allow-list allows nothing; RDS: empty means no restriction
+                    return !LibraryNames(v).Any(x => x.Equals("pg_cron", StringComparison.OrdinalIgnoreCase));
+                }
+            }
+            /// <summary>Who may run CREATE EXTENSION pg_cron on this service.</summary>
+            public string AdminRole => IsRds ? "rds_superuser" : IsAzure ? "azure_pg_admin" : IsCloudSql ? "cloudsqlsuperuser" : "a superuser";
+            /// <summary>Where the preload is switched on for a managed service.</summary>
+            public string PreloadHow =>
+                IsRds ? (Cloud == CloudAurora
+                        ? "In the DB cluster parameter group (a custom one) add pg_cron to shared_preload_libraries, then reboot the writer"
+                        : "In the DB parameter group (a custom one) add pg_cron to shared_preload_libraries, then reboot the instance")
+                : IsAzure ? "Server parameters: add pg_cron to shared_preload_libraries and Save; the server restarts"
+                : IsCloudSql ? "Set the database flag cloudsql.enable_pg_cron = on"
+                : null;
             /// <summary>shared_preload_libraries in the config files differs from what the server runs with.</summary>
             public bool RestartNeeded => PreloadPending || RestartPending;
 
@@ -27,6 +57,13 @@ namespace SsmsPgExplorer.Admin
             {
                 var n = new List<string>();
                 if (Installed) return n;
+                if (Managed)
+                {
+                    if (AllowlistBlocks) n.Add($"Add pg_cron to the {AllowlistName} allow-list (" + (IsAzure ? "Server parameters" : "parameter group") + ")");
+                    if (!Preloaded) n.Add(PreloadHow);
+                    n.Add($"Press OK here: CREATE EXTENSION pg_cron in '{CronDatabase}' (needs {AdminRole})");
+                    return n;
+                }
                 if (!Available && !Preloaded) n.Add("Install the pg_cron package on the server: 'Install steps...' (or 'Build and install on this machine')");
                 if (!Preloaded && !PreloadPending) n.Add("Tick 'Enable' and press OK: adds pg_cron to shared_preload_libraries");
                 if (!Preloaded) n.Add("RESTART PostgreSQL" + (PreloadPending ? " (pending now)" : ""));
@@ -36,16 +73,19 @@ namespace SsmsPgExplorer.Admin
             public bool Installed => ExtensionVersion != null;
             /// <summary>pg_cron is in shared_preload_libraries in the config files but the server hasn't been restarted yet.</summary>
             public bool PreloadPending => !Preloaded && HasCron(PendingLibraries);
-            public bool CanEnable => !Installed && !PreloadPending && (Available || Preloaded);
+            // A managed service preloads through its console, so OK has nothing to run until pg_cron is loaded.
+            public bool CanEnable => !Installed && !PreloadPending && (Available || Preloaded) && (Preloaded || !Managed);
             /// <summary>The next restart would load a library the server doesn't have: PostgreSQL would not start.</summary>
             public bool Dangerous => PreloadPending && !Available;
             /// <summary>The pending value came from ALTER SYSTEM (postgresql.auto.conf), so ALTER SYSTEM can take it back.</summary>
-            public bool CanUndoPending => PreloadPending && !IsRds &&
+            public bool CanUndoPending => PreloadPending && !Managed &&
                 (PendingSource == null || PendingSource.EndsWith("postgresql.auto.conf", StringComparison.OrdinalIgnoreCase));
             public string Summary =>
                 Dangerous ? "DANGER: pg_cron is set to load at the next restart, but the pg_cron package isn't installed: PostgreSQL will NOT start. " +
                             "Install the package before restarting, or " +
                             (CanUndoPending ? "untick 'Enable' and press OK to undo it." : $"remove pg_cron from shared_preload_libraries in {PendingSource}.")
+                : Managed && !Preloaded ? $"{Cloud}: pg_cron isn't loaded yet. It's switched on in the provider's console, not with SQL: see Next steps / Install steps."
+                : Managed && !Installed && AllowlistBlocks ? $"{Cloud}: pg_cron is loaded, but {AllowlistName} doesn't allow it yet: see Next steps."
                 : !Preloaded && !Available ? "pg_cron isn't installed on this server (not in pg_available_extensions). Install the package first: see 'Install steps...'."
                 : PreloadPending ? "pg_cron is configured; RESTART PostgreSQL to load it, then reopen this page and press OK to create the extension"
                 : !Preloaded ? "pg_cron is installed but not loaded (not in shared_preload_libraries)"
@@ -64,7 +104,13 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
        EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_superuser')::text AS rds,
        EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron')::text AS available,
        (SELECT pending_restart::text FROM pg_settings WHERE name = 'shared_preload_libraries') AS pending,
-       version() AS version, (current_setting('server_version_num')::int / 10000)::text AS major", ct))[0];
+       version() AS version, (current_setting('server_version_num')::int / 10000)::text AS major,
+       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'aurora_version')::text AS aurora,
+       (current_setting('azure.extensions', true) IS NOT NULL OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'azure_pg_admin'))::text AS azure,
+       EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cloudsqlsuperuser')::text AS cloudsql,
+       current_setting('rds.allowed_extensions', true) AS rds_allow,
+       current_setting('azure.extensions', true) AS azure_allow,
+       current_setting('cloudsql.enable_pg_cron', true) AS gcp_cron", ct))[0];
             var s = new Status
             {
                 Preloaded = r["preloaded"] == "true", PreloadLibraries = r["libs"], Running = r["running"] == "true", IsRds = r["rds"] == "true",
@@ -73,6 +119,14 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
                 VersionText = r["version"], Major = int.TryParse(r["major"], out var mj) ? mj : 0,
             };
             s.Platform = PlatformOf(s.VersionText);
+            if (s.IsRds) { s.Cloud = r["aurora"] == "true" ? CloudAurora : CloudRds; s.AllowlistName = "rds.allowed_extensions"; s.Allowlist = r["rds_allow"]; }
+            else if (r["azure"] == "true") { s.Cloud = CloudAzure; s.AllowlistName = "azure.extensions"; s.Allowlist = r["azure_allow"]; }
+            else if (r["cloudsql"] == "true")
+            {
+                s.Cloud = CloudGcp;
+                // Cloud SQL loads pg_cron through its flag rather than a visible shared_preload_libraries entry.
+                if (string.Equals(r["gcp_cron"], "on", StringComparison.OrdinalIgnoreCase)) s.Preloaded = true;
+            }
             try
             {
                 // pg_config is superuser-only by default; BINDIR locates the install to build pg_cron against.
@@ -80,7 +134,7 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
                 s.BinDir = c.FirstOrDefault()?["setting"];
             }
             catch (Exception ex) { Diagnostics.Log.Info("pg_cron status: pg_config: " + ex.Message); }
-            if (!s.Preloaded)
+            if (!s.Preloaded && !s.Managed)
             {
                 // What the config files say now (read on every query, no reload needed): shows a preload waiting for a restart.
                 // pg_file_settings is superuser / pg_read_all_settings only; without it pending_restart (after a reload) is the hint.
@@ -105,11 +159,14 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
             return s;
         }
 
+        public const string CloudRds = "Amazon RDS", CloudAurora = "Amazon Aurora",
+            CloudAzure = "Azure Database for PostgreSQL", CloudGcp = "Google Cloud SQL";
+
         /// <summary>
         /// Library names from a shared_preload_libraries value as the server or a config file shows it
         /// (<c>a, b</c>, <c>"a", "b"</c>, or a mangled <c>"a,b"</c> from an earlier single-literal ALTER SYSTEM).
         /// </summary>
-        private static IEnumerable<string> LibraryNames(string value) =>
+        internal static IEnumerable<string> LibraryNames(string value) =>
             (value ?? "").Split(',').Select(x => x.Trim().Trim('"').Trim()).Where(x => x.Length > 0);
 
         /// <summary>

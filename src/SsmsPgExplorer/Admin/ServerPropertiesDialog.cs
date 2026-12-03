@@ -153,6 +153,7 @@ FROM pg_settings ORDER BY category, name", ct);
                 ? "YES: shared_preload_libraries in the config files differs from what the server is running with"
                 : _cron.Preloaded || _cron.Installed ? "no" : "not yet (after OK adds pg_cron to shared_preload_libraries)");
             _agentInfo.Add("pg_cron package", _cron.Available ? "installed on the server (pg_available_extensions)" : "NOT installed on the server");
+            if (_cron.Managed) _agentInfo.Add("Service", _cron.Cloud + (_cron.AllowlistName == null ? "" : $"  ({_cron.AllowlistName} = '{_cron.Allowlist}')"));
             _agentInfo.Add("Server platform", $"{_cron.Platform}, PostgreSQL {(_cron.Major > 0 ? _cron.Major.ToString() : "?")}" + (string.IsNullOrEmpty(_cron.BinDir) ? "" : $"  ({_cron.BinDir})"));
             _agentInfo.Add("shared_preload_libraries", string.IsNullOrEmpty(_cron.PreloadLibraries) ? "(none)" : _cron.PreloadLibraries);
             if (_cron.PreloadPending || _cron.RestartPending)
@@ -167,7 +168,9 @@ FROM pg_settings ORDER BY category, name", ct);
                 for (var i = 0; i < next.Count; i++) _agentInfo.Add((i + 1).ToString(), next[i]);
             }
             _installSteps.Enabled = !_cron.Installed;
-            _buildHere.Visible = !_cron.Available && !_cron.Preloaded && _cron.Platform == "Windows" && CronInstall.IsLocalHost(Server.Host);
+            _buildHere.Visible = !_cron.Managed && !_cron.Available && !_cron.Preloaded && _cron.Platform == "Windows" && CronInstall.IsLocalHost(Server.Host);
+            if (_cron.Managed && !_cron.Preloaded && !_cron.Installed)
+                _agentEnable.Text = "Enable PostgreSQL Agent (pg_cron)  -  turn pg_cron on in the provider's console first (Next steps)";
             foreach (var d in _extDb.Items) _agentDb.Items.Add(d);
             _agentDb.SelectedItem = _agentDb.Items.Contains(_cron.CronDatabase) ? _cron.CronDatabase : _agentDb.Items.Cast<object>().FirstOrDefault();
             _agentEnable.Checked = _cron.Installed || _cron.PreloadPending;
@@ -175,7 +178,7 @@ FROM pg_settings ORDER BY category, name", ct);
             _agentEnable.Enabled = _cron.CanEnable || _cron.CanUndoPending;
             if (_cron.Dangerous) { _agentEnable.Text = "Enable PostgreSQL Agent (pg_cron)  -  untick and press OK to undo"; _agentEnable.ForeColor = System.Drawing.Color.OrangeRed; }
             // Until pg_cron is loaded the jobs database is pg_cron's default ('postgres'): ALTER SYSTEM can't set cron.database_name yet.
-            _agentDb.Enabled = _cron.CanEnable && (_cron.Preloaded || _cron.IsRds);
+            _agentDb.Enabled = _cron.CanEnable && _cron.Preloaded;
             // GRANT USAGE ON SCHEMA cron: superusers can always schedule; list the login roles that can't yet.
             try
             {
@@ -307,7 +310,7 @@ FROM pg_database WHERE datallowconn ORDER BY age(datfrozenxid) DESC", Cancellati
             if (_agentEnable.Checked && _cron != null && _cron.CanEnable)
             {
                 steps.AddRange(CronAgent.EnableSteps(_cron, _agentDb.SelectedItem as string ?? _cron.CronDatabase, out var restart));
-                _restartNeeded = restart && !_cron.IsRds;
+                _restartNeeded = restart && !_cron.Managed;
             }
             var grantee = _agentGrant.Text.Trim();
             // The schema exists once the extension does: now (installed) or in this same script (CREATE EXTENSION step).
@@ -320,7 +323,7 @@ FROM pg_database WHERE datallowconn ORDER BY age(datfrozenxid) DESC", Cancellati
                     : $"ALTER SYSTEM SET {row.Name} = {Db.Lit(value)}", noTransaction: true));
             if (changes.Count > 0)
             {
-                if (_isRds) steps.Insert(0, new ScriptStep(null, "-- Amazon RDS / Aurora doesn't allow ALTER SYSTEM: set these in the DB parameter group.\r\nSELECT 1", true));
+                if (_isRds || (_cron?.Managed ?? false)) steps.Insert(0, new ScriptStep(null, $"-- {_cron?.Cloud ?? "Amazon RDS / Aurora"} doesn't allow ALTER SYSTEM: set these in the provider's parameters (parameter group / Server parameters / flags).\r\nSELECT 1", true));
                 steps.Add(new ScriptStep(null, "SELECT pg_reload_conf()", noTransaction: true));
             }
             return steps;

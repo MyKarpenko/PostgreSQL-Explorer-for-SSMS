@@ -29,15 +29,46 @@ namespace SsmsPgExplorer.Admin
         {
             var b = new StringBuilder();
             var major = s.Major > 0 ? s.Major.ToString() : "<major>";
-            b.AppendLine($"-- Install pg_cron on '{serverName}' ({s.Platform}, PostgreSQL {major})");
+            b.AppendLine($"-- Install pg_cron on '{serverName}' ({s.Cloud ?? s.Platform}, PostgreSQL {major})");
             b.AppendLine("-- pg_cron is a server-side shared library: it has to be installed on the database server itself, then preloaded.");
             b.AppendLine("--");
+            var libs = string.Join(",", CronAgent.LibraryNames(s.PreloadLibraries).Where(x => !x.Equals("pg_cron", StringComparison.OrdinalIgnoreCase)).Concat(new[] { "pg_cron" }));
             if (s.IsRds)
             {
-                b.AppendLine("-- Amazon RDS / Aurora ships pg_cron; nothing to install. In the DB (cluster) parameter group set:");
-                b.AppendLine("--   shared_preload_libraries = <existing values>,pg_cron");
-                b.AppendLine("--   cron.database_name      = postgres   (optional)");
-                b.AppendLine("-- Reboot the instance, then CREATE EXTENSION pg_cron in that database (step 3 below).");
+                var aurora = s.Cloud == CronAgent.CloudAurora;
+                b.AppendLine($"-- {s.Cloud} ships pg_cron: nothing to install or compile. Only the preload is needed, and it's set in the");
+                b.AppendLine($"-- DB {(aurora ? "cluster " : "")}parameter group (a CUSTOM one: default groups can't be changed), not with SQL.");
+                b.AppendLine("--");
+                b.AppendLine($"-- Step 1. Parameter group: shared_preload_libraries = {libs}");
+                b.AppendLine($"--     aws rds modify-db-{(aurora ? "cluster-" : "")}parameter-group --db-{(aurora ? "cluster-" : "")}parameter-group-name <your-group> \\");
+                b.AppendLine($"--       --parameters \"ParameterName=shared_preload_libraries,ParameterValue='{libs}',ApplyMethod=pending-reboot\"");
+                if (s.AllowlistBlocks)
+                    b.AppendLine($"--   rds.allowed_extensions is set ('{s.Allowlist}'): add pg_cron to it too, or CREATE EXTENSION is refused.");
+                b.AppendLine("--");
+                b.AppendLine($"-- Step 2. Reboot{(aurora ? " the writer instance" : "")} (the parameter shows pending-reboot until then):");
+                b.AppendLine("--     aws rds reboot-db-instance --db-instance-identifier <instance>");
+                b.AppendLine("--");
+            }
+            else if (s.IsAzure)
+            {
+                b.AppendLine("-- Azure ships pg_cron: nothing to install or compile. It's enabled in Server parameters (portal or az CLI), not with SQL.");
+                b.AppendLine("--");
+                b.AppendLine($"-- Step 1. Allow-list: add PG_CRON to azure.extensions (currently '{s.Allowlist}').");
+                b.AppendLine("--     az postgres flexible-server parameter set -g <rg> -s <server> --name azure.extensions --value <existing>,PG_CRON");
+                b.AppendLine($"-- Step 2. Preload: shared_preload_libraries = {libs}");
+                b.AppendLine($"--     az postgres flexible-server parameter set -g <rg> -s <server> --name shared_preload_libraries --value {libs}");
+                b.AppendLine("--   Then restart the server: az postgres flexible-server restart -g <rg> -n <server>");
+                b.AppendLine("--   (Check Microsoft's pg_cron notes for your server version; the portal says when a parameter needs a restart.)");
+                b.AppendLine("--");
+            }
+            else if (s.IsCloudSql)
+            {
+                b.AppendLine("-- Cloud SQL ships pg_cron: nothing to install or compile. It's switched on with a database flag, not with SQL.");
+                b.AppendLine("--");
+                b.AppendLine("-- Step 1. Set the flag cloudsql.enable_pg_cron = on (console: Edit > Flags).");
+                b.AppendLine("--     gcloud sql instances patch <instance> --database-flags=cloudsql.enable_pg_cron=on,<every flag you already have>");
+                b.AppendLine("--   --database-flags REPLACES the whole flag list: include your existing flags. The console says if the instance restarts.");
+                b.AppendLine("--");
             }
             else if (s.Platform == "Windows")
             {
@@ -47,6 +78,7 @@ namespace SsmsPgExplorer.Admin
                 b.AppendLine("--   If the server runs on this machine, Server Properties > PostgreSQL Agent > 'Build and install on this machine' does this for you.");
                 b.AppendLine("--   Otherwise, on the server, open 'x64 Native Tools Command Prompt for VS' as Administrator and run:");
                 b.AppendLine($"--     set \"PGROOT={root}\"");
+                b.AppendLine("--     set \"CL=/std:c11\"        (PostgreSQL 19+ headers need C11; harmless for older versions)");
                 b.AppendLine("--     cd /d %TEMP%");
                 b.AppendLine($"--     git clone --depth 1 --branch {Tag} {Repo}");
                 b.AppendLine("--     cd pg_cron");
@@ -72,7 +104,7 @@ namespace SsmsPgExplorer.Admin
                 b.AppendLine("--   Docker: use an image that includes pg_cron, or apt-get install postgresql-<major>-cron in your Dockerfile.");
             }
             b.AppendLine("--");
-            if (!s.IsRds)
+            if (!s.Managed)
             {
                 b.AppendLine("-- Step 2. Preload it: Server Properties > PostgreSQL Agent > tick Enable > OK runs");
                 b.AppendLine("--     ALTER SYSTEM SET shared_preload_libraries = <existing values>, 'pg_cron';");
@@ -82,7 +114,9 @@ namespace SsmsPgExplorer.Admin
                     : "--     sudo systemctl restart postgresql   (service name varies: postgresql-<major>, postgresql@<major>-main)");
                 b.AppendLine("--");
             }
-            b.AppendLine("-- Step 3. After the restart: Server Properties > PostgreSQL Agent > OK runs, in the jobs database (default postgres):");
+            b.AppendLine(s.Managed
+                ? $"-- Last step. After the restart: Server Properties > PostgreSQL Agent > OK runs, as {s.AdminRole}, in the jobs database (default postgres):"
+                : "-- Step 3. After the restart: Server Properties > PostgreSQL Agent > OK runs, in the jobs database (default postgres):");
             b.AppendLine("--     CREATE EXTENSION IF NOT EXISTS pg_cron;");
             b.AppendLine("--");
             b.AppendLine("-- Check where you are at any point:");
@@ -134,6 +168,9 @@ namespace SsmsPgExplorer.Admin
             b.AppendLine("where git >nul 2>&1 || (echo git was not found on PATH. Install Git for Windows and try again. & goto :fail)");
             b.AppendLine($"call \"{vcvars}\" >nul || goto :fail");
             b.AppendLine($"set \"PGROOT={pgRoot}\"");
+            // PostgreSQL 19 headers require C11 (_Noreturn, alignas via <stdalign.h>); MSVC defaults to an older mode.
+            // PostgreSQL itself builds with /std:c11 on MSVC. CL is read by cl.exe as extra options.
+            b.AppendLine("set \"CL=/std:c11 %CL%\"");
             b.AppendLine("if not exist \"%PGROOT%\\include\\server\\postgres.h\" (echo \"%PGROOT%\\include\\server\" is missing: this PostgreSQL install has no server headers. & goto :fail)");
             b.AppendLine("set \"SRC=%TEMP%\\pg_cron_build\"");
             b.AppendLine("if exist \"%SRC%\" rmdir /s /q \"%SRC%\"");
