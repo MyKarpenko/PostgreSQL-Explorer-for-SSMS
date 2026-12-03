@@ -104,6 +104,10 @@
     <Compile Include="Scripting\ScriptingOptions.cs" />
     <Compile Include="Scripting\TableScripter.cs" />
     <Compile Include="Activity\ActivityWindow.cs" />
+    <Compile Include="Activity\HostMetrics.cs" />
+    <Compile Include="Activity\MetricTile.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Activity\ActivityControl.cs">
       <SubType>UserControl</SubType>
     </Compile>
@@ -122,6 +126,7 @@
     <Compile Include="Admin\TablePropertiesDialog.cs" />
     <Compile Include="Admin\NewTableDialog.cs" />
     <Compile Include="Admin\RoleDialog.cs" />
+    <Compile Include="Admin\DatabaseDialog.cs" />
     <Compile Include="Admin\SequencePropertiesDialog.cs" />
     <Compile Include="Admin\CronAgent.cs" />
     <Compile Include="Admin\CronInstall.cs" />

@@ -61,7 +61,7 @@ namespace SsmsPgExplorer.Admin
             var info = new Label
             {
                 Dock = DockStyle.Bottom, Height = (int)(70 * s), ForeColor = SystemColors.GrayText,
-                Text = $"Connection\r\nServer: {server.DisplayName}\r\nDatabase: {Database}" + (server.AllowWrites ? "" : "\r\nRead-only: Script only"),
+                Text = $"Connection\r\nServer: {server.DisplayName}\r\nDatabase: {Database}" + (server.AllowWrites ? "" : "\r\nRegistration: read-only"),
             };
             left.Controls.Add(info);
 
@@ -86,11 +86,9 @@ namespace SsmsPgExplorer.Admin
             _pages.SelectedIndexChanged += (o, e) => ShowPage(_pages.SelectedIndex);
             _ok.Click += async (o, e) => await OkAsync();
             _ok.Enabled = false;
+            AcceptButton = null;
             if (!server.AllowWrites)
-            {
-                _ok.Text = "Close";
-                new ToolTip().SetToolTip(_ok, "Read-only registration: use Script to get the change script.");
-            }
+                new ToolTip().SetToolTip(_ok, "Read-only registration: OK asks whether to allow writes for it, or opens the change script.");
             try { UI.Theme.Attach(this); } catch { /* outside SSMS */ }
             Shown += async (o, e) => await LoadInternalAsync();
         }
@@ -196,12 +194,29 @@ namespace SsmsPgExplorer.Admin
             if (!Server.AllowWrites)
             {
                 var r = MessageBox.Show(this,
-                    $"'{Server.DisplayName}' is registered read-only, so the dialog can't apply changes.\r\n\r\nOpen the change script ({steps.Count} statement(s)) in a new query window?",
-                    Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+                    $"'{Server.DisplayName}' is registered read-only.\r\n\r\n" +
+                    $"Yes: allow writes for this registration (same as ticking \"Allow write sessions\" in Edit Registration) and apply the {steps.Count} statement(s).\r\n" +
+                    "No: open the change script in a new query window instead.",
+                    Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
                 if (r == DialogResult.Cancel) return;
-                if (r == DialogResult.Yes) OpenQuery(steps.Select(x => x.Database).FirstOrDefault(x => x != null) ?? Database, Db.ToText(steps, Server, ScriptTitle));
-                DialogResult = DialogResult.Cancel; Close();
-                return;
+                if (r == DialogResult.No)
+                {
+                    OpenQuery(steps.Select(x => x.Database).FirstOrDefault(x => x != null) ?? Database, Db.ToText(steps, Server, ScriptTitle));
+                    DialogResult = DialogResult.Cancel; Close();
+                    return;
+                }
+                try
+                {
+                    var stored = ServerStore.Find(Server.Id);
+                    if (stored != null) { stored.AllowWrites = true; ServerStore.Upsert(stored); }
+                    Server.AllowWrites = true;   // the instance the tree and query windows share
+                    Diagnostics.Log.Info($"registration '{Server.DisplayName}': write sessions allowed from {GetType().Name}");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Couldn't save the registration: " + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
             }
             var preview = string.Join("\r\n", steps.Take(12).Select(x => Shorten(x.Sql))) + (steps.Count > 12 ? $"\r\n... and {steps.Count - 12} more" : "");
             if (MessageBox.Show(this, $"Apply {steps.Count} statement(s) to '{Server.DisplayName}'?\r\n\r\n{preview}", Text,
@@ -247,8 +262,9 @@ namespace SsmsPgExplorer.Admin
             var row = t.RowCount++;
             t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             if (label != null)
-                t.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 8, 3) }, 0, row);
-            c.Anchor = c is CheckBox || c is Label ? AnchorStyles.Left : AnchorStyles.Left | AnchorStyles.Right;
+                t.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Left, Margin = new Padding(3, 7, 8, 3) }, 0, row);
+            // Top-anchored: the layout gives leftover height to the last row, which would centre a last-row note mid-page.
+            c.Anchor = c is CheckBox || c is Label ? AnchorStyles.Top | AnchorStyles.Left : AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             c.Margin = new Padding(3, 4, 3, 3);
             t.Controls.Add(c, label == null ? 0 : 1, row);
             if (label == null) t.SetColumnSpan(c, 2);

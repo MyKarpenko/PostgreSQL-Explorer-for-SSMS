@@ -83,6 +83,7 @@ namespace SsmsPgExplorer.ObjectExplorer
     internal sealed class PgServerNode : PgNode
     {
         private bool _failed;
+        [NonSerialized] private PgFolderNode _databases;
 
         public PgServerNode(ServerRegistration reg) : base(reg, reg.Database, reg.DisplayName)
         {
@@ -100,10 +101,14 @@ namespace SsmsPgExplorer.ObjectExplorer
             _failed = false;
             Text = $"{Server.DisplayName} (PostgreSQL {version}){(Server.AllowWrites ? "" : " [read-only]")}";
             ObjectExplorerBridge.RefreshIcon(this);
+            PgFolderNode databases = null;
+            databases = new PgFolderNode(Server, null, "Databases", Icons.Folder, async c =>
+                (await DatabasesAsync(Server, c).ConfigureAwait(false)).Select(d => (PgNode)new PgDatabaseNode(Server, d, () => databases?.RefreshNode())),
+                items => items.Add("New Database...", null, (s, e) => NodeMenus.ShowDialog(() => new DatabaseDialog(Server, null), () => databases.RefreshNode())));
+            _databases = databases;
             return new PgNode[]
             {
-                new PgFolderNode(Server, null, "Databases", Icons.Folder, async c =>
-                    (await DatabasesAsync(Server, c).ConfigureAwait(false)).Select(d => (PgNode)new PgDatabaseNode(Server, d))),
+                databases,
                 new PgFolderNode(Server, null, "Security", Icons.Security, c => Task.FromResult<IEnumerable<PgNode>>(new PgNode[]
                 {
                     RoleFolder("Users", login: true, system: false),
@@ -138,6 +143,7 @@ namespace SsmsPgExplorer.ObjectExplorer
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Server.Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Server.Database)));
             items.Add(new ToolStripSeparator());
+            items.Add("New Database...", null, (s, e) => NodeMenus.ShowDialog(() => new DatabaseDialog(Server, null), () => _databases?.RefreshNode()));
             items.Add("New User...", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login: true)));
             items.Add("New Role...", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login: false)));
             items.Add(new ToolStripSeparator());
@@ -177,9 +183,12 @@ namespace SsmsPgExplorer.ObjectExplorer
     [Serializable]
     internal sealed class PgDatabaseNode : PgNode
     {
-        public PgDatabaseNode(ServerRegistration reg, Item db) : base(reg, db.Name, db.Name)
+        [NonSerialized] private readonly Action _refreshParent;
+
+        public PgDatabaseNode(ServerRegistration reg, Item db, Action refreshParent = null) : base(reg, db.Name, db.Name)
         {
-            ToolTipText = db.Detail;
+            ToolTipText = db.Detail == null ? null : "Size: " + db.Detail;
+            _refreshParent = refreshParent;
         }
 
         private PgDatabaseNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
@@ -210,6 +219,11 @@ namespace SsmsPgExplorer.ObjectExplorer
             reports.DropDownItems.Add("Unused and Invalid Indexes", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.Indexes, execute: true)));
             reports.DropDownItems.Add("Privileges by Role", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.Privileges, execute: true)));
             items.Add(reports);
+            items.Add(new ToolStripSeparator());
+            items.Add("New Database...", null, (s, e) => NodeMenus.ShowDialog(() => new DatabaseDialog(Server, null), _refreshParent));
+            items.Add("Delete...", null, (s, e) => NodeMenus.ShowDialog(() => new DropDatabaseDialog(Server, Database), _refreshParent));
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new DatabaseDialog(Server, Database), _refreshParent));
         }
     }
 

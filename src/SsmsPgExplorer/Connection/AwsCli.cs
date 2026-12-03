@@ -57,6 +57,14 @@ namespace SsmsPgExplorer.Connection
             return (await RunWithLoginAsync(args, profile, ct)).Trim();
         }
 
+        /// <summary>Any read-only AWS call with the registration's profile / region; returns stdout.</summary>
+        public static Task<string> CallAsync(IEnumerable<string> args, string profile, string region, CancellationToken ct)
+        {
+            var list = args.ToList();
+            AddCommon(list, profile, region);
+            return RunWithLoginAsync(list, profile, ct);
+        }
+
         /// <summary>Runs an AWS call; on an expired SSO session offers to sign in, then retries once.</summary>
         private static async Task<string> RunWithLoginAsync(IList<string> args, string profile, CancellationToken ct)
         {

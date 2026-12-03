@@ -115,7 +115,7 @@ namespace SsmsPgExplorer.UI
             if (item is ToolStripDropDownItem dd) ApplyMenu(dd.DropDown);
         }
 
-        private static Color Blend(Color a, Color b, float t) =>
+        internal static Color Blend(Color a, Color b, float t) =>
             Color.FromArgb(255, (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
         private static Color Get(ThemeResourceKey key, Color fallback)

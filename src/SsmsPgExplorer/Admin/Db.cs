@@ -109,6 +109,8 @@ namespace SsmsPgExplorer.Admin
                         foreach (var s in batch)
                         {
                             if (s.NoTransaction && tx != null) { await tx.CommitAsync(ct).ConfigureAwait(false); tx.Dispose(); tx = null; }
+                            // DROP / RENAME / SET TABLESPACE fail while our own idle pooled sessions sit in that database.
+                            if (s.NoTransaction) NpgsqlConnection.ClearAllPools();
                             if (!s.NoTransaction && tx == null) tx = conn.BeginTransaction();
                             Diagnostics.Log.Info($"apply on '{reg.DisplayName}'/{db}: {FirstLine(s.Sql)}");
                             using (var cmd = new NpgsqlCommand(s.Sql, conn, tx) { CommandTimeout = 0 })
