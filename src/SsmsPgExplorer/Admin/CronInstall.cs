@@ -20,8 +20,27 @@ namespace SsmsPgExplorer.Admin
         /// <summary>Root of a Windows PostgreSQL install (the folder holding bin, lib, share), from BINDIR.</summary>
         public static string PgRoot(CronAgent.Status s)
         {
-            if (!string.IsNullOrEmpty(s.BinDir)) return Path.GetDirectoryName(s.BinDir.TrimEnd('\\', '/'));
+            if (!string.IsNullOrEmpty(s.BinDir)) return LongPath(Path.GetDirectoryName(s.BinDir.TrimEnd('\\', '/')));
             return s.Major > 0 ? $@"C:\Program Files\PostgreSQL\{s.Major}" : null;
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetLongPathName(string shortPath, StringBuilder longPath, uint bufferLength);
+
+        /// <summary>
+        /// pg_config on Windows reports 8.3 short paths (C:\PROGRA~1\POSTGR~1\19) while the service's command line uses the
+        /// long one, so the service lookup would miss it. Expands the path when it exists on this machine.
+        /// </summary>
+        internal static string LongPath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path.IndexOf('~') < 0) return path;
+            try
+            {
+                var b = new StringBuilder(1024);
+                var n = GetLongPathName(path, b, (uint)b.Capacity);
+                return n > 0 && n < b.Capacity ? b.ToString() : path;
+            }
+            catch { return path; }
         }
 
         /// <summary>Step-by-step text for the server's platform, as SQL comments so it can open in a query window.</summary>
