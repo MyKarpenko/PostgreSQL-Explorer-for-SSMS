@@ -60,7 +60,7 @@ namespace SsmsPgExplorer.Query
             var id = 1000 + Interlocked.Increment(ref _next);
             ctx.Number = _next;
             Pending[id] = ctx;
-            await ShowAsync(id, create: true);
+            UI.ToolWindowPlacement.ShowAsDocument(await ShowAsync(id, create: true));
         }
 
         public override string GetTitle(int toolWindowId)

@@ -116,6 +116,7 @@
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="UI\Theme.cs" />
+    <Compile Include="UI\ToolWindowPlacement.cs" />
     <Compile Include="UI\SsmsSettings.cs" />
     <Compile Include="UI\ClickThroughToolStrip.cs" />
     <Compile Include="Connection\PgCatalog.Tree.cs" />

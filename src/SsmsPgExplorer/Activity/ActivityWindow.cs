@@ -19,17 +19,19 @@ namespace SsmsPgExplorer.Activity
 
         private static int _next;
         private static readonly ConcurrentDictionary<int, Context> Pending = new ConcurrentDictionary<int, Context>();
+        private static readonly ConcurrentDictionary<int, string> Titles = new ConcurrentDictionary<int, string>();
 
         internal static async Task OpenAsync(ServerRegistration server, string database)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             var id = 5000 + Interlocked.Increment(ref _next);
             Pending[id] = new Context { Server = server, Database = string.IsNullOrWhiteSpace(database) ? server.Database : database };
-            await ShowAsync(id, create: true);
+            Titles[id] = $"Activity Monitor - {server.DisplayName}";
+            UI.ToolWindowPlacement.ShowAsDocument(await ShowAsync(id, create: true));
         }
 
         public override string GetTitle(int toolWindowId) =>
-            Pending.TryGetValue(toolWindowId, out var c) ? $"Activity Monitor - {c.Server.DisplayName}" : "PostgreSQL Activity Monitor";
+            Titles.TryGetValue(toolWindowId, out var t) ? t : "PostgreSQL Activity Monitor";
 
         public override Type PaneType => typeof(Pane);
 

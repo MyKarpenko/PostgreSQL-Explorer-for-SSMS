@@ -292,7 +292,9 @@ namespace SsmsPgExplorer.ObjectExplorer
         private static void OnNodeMouseDoubleClick(object sender, TreeNodeMouseClickEventArgs e)
         {
             if (e.Button != MouseButtons.Left || !(e.Node is PgNode pg) || pg.IsFolderLike) return;
-            pg.DoDefaultAction();
+            // Run after OE finishes the double-click, so the window we open isn't docked with or hidden behind OE.
+            if (sender is Control c && c.IsHandleCreated) c.BeginInvoke(new Action(pg.DoDefaultAction));
+            else pg.DoDefaultAction();
         }
     }
 }
