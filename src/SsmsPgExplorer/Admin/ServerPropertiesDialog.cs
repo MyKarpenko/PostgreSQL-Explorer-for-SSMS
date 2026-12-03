@@ -62,7 +62,8 @@ namespace SsmsPgExplorer.Admin
             FormRow(agent, null, Note(
                 "PostgreSQL Agent schedules jobs with the pg_cron extension. It needs pg_cron in shared_preload_libraries (restart required), " +
                 "cron.database_name pointing at the database that holds the job table, and CREATE EXTENSION pg_cron in that database. " +
-                "The script does as much as SQL can and spells out the restart. Amazon RDS / Aurora: use the DB parameter group, then reboot."));
+                "PostgreSQL needs a restart between steps: OK adds pg_cron to shared_preload_libraries; after the restart, OK again creates the extension. " +
+                "Jobs live in 'postgres' by default and can run in any database. Amazon RDS / Aurora: use the DB parameter group, then reboot."));
             AddPage("PostgreSQL Agent", GridFactory.Stack((agent, (int)(150 * DeviceDpi / 96f)), (_agentInfo, 0)));
         }
 
@@ -138,15 +139,19 @@ FROM pg_settings ORDER BY category, name", ct);
             _cron = await CronAgent.StatusAsync(Server, ct);
             _agentInfo.Group("Status");
             _agentInfo.Add("State", _cron.Summary);
+            _agentInfo.Add("pg_cron package", _cron.Available ? "installed on the server (pg_available_extensions)" : "not installed on the server");
             _agentInfo.Add("shared_preload_libraries", string.IsNullOrEmpty(_cron.PreloadLibraries) ? "(none)" : _cron.PreloadLibraries);
+            if (_cron.PreloadPending || _cron.RestartPending)
+                _agentInfo.Add("After restart", string.IsNullOrEmpty(_cron.PendingLibraries) ? "(changed; restart pending)" : _cron.PendingLibraries + "  (restart pending)");
             _agentInfo.Add("cron.database_name", _cron.Preloaded ? _cron.CronDatabase : "(not set: pg_cron isn't loaded)");
             _agentInfo.Add("Extension", _cron.Installed ? "pg_cron " + _cron.ExtensionVersion : "not created");
             _agentInfo.Add("Scheduler process", _cron.Running ? "running" : "not running");
             foreach (var d in _extDb.Items) _agentDb.Items.Add(d);
             _agentDb.SelectedItem = _agentDb.Items.Contains(_cron.CronDatabase) ? _cron.CronDatabase : _agentDb.Items.Cast<object>().FirstOrDefault();
-            _agentEnable.Checked = _cron.Installed;
-            _agentEnable.Enabled = !_cron.Installed;
-            _agentDb.Enabled = !_cron.Preloaded;
+            _agentEnable.Checked = _cron.Installed || _cron.PreloadPending;
+            _agentEnable.Enabled = _cron.CanEnable;
+            // Until pg_cron is loaded the jobs database is pg_cron's default ('postgres'): ALTER SYSTEM can't set cron.database_name yet.
+            _agentDb.Enabled = _cron.CanEnable && (_cron.Preloaded || _cron.IsRds);
             if (_startPage != null) SelectPage(_startPage);
         }
 
@@ -214,11 +219,22 @@ FROM pg_database WHERE datallowconn ORDER BY age(datfrozenxid) DESC", Cancellati
             catch (Exception ex) { SetStatus("Vacuum activity: " + Connection.ConnectionFactory.Describe(ex)); }
         }
 
+        private bool _restartNeeded;
+
+        protected override string AfterApplyMessage => _restartNeeded
+            ? "The change is saved in postgresql.auto.conf, but PostgreSQL reads it only at startup.\r\n\r\n" +
+              "1. Restart the PostgreSQL service.\r\n2. Reopen Server Properties > PostgreSQL Agent and press OK to finish (CREATE EXTENSION pg_cron)."
+            : null;
+
         protected override List<ScriptStep> BuildScript()
         {
             var steps = new List<ScriptStep>();
-            if (_agentEnable.Checked && _cron != null && !_cron.Installed)
-                steps.AddRange(CronAgent.EnableSteps(_cron, _agentDb.SelectedItem as string ?? "postgres"));
+            _restartNeeded = false;
+            if (_agentEnable.Checked && _cron != null && _cron.CanEnable)
+            {
+                steps.AddRange(CronAgent.EnableSteps(_cron, _agentDb.SelectedItem as string ?? _cron.CronDatabase, out var restart));
+                _restartNeeded = restart && !_cron.IsRds;
+            }
             var changes = _vacuum.Changes().Concat(_settings.Changes()).GroupBy(c => c.row.Name).Select(g => g.Last()).ToList();
             foreach (var (row, value) in changes)
                 steps.Add(new ScriptStep(null, value == ""

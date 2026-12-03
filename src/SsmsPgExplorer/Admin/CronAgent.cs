@@ -15,11 +15,16 @@ namespace SsmsPgExplorer.Admin
     {
         public sealed class Status
         {
-            public bool Preloaded, Running, IsRds;
-            public string CronDatabase, ExtensionVersion, PreloadLibraries;
+            public bool Preloaded, Running, IsRds, Available, RestartPending;
+            public string CronDatabase, ExtensionVersion, PreloadLibraries, PendingLibraries;
             public bool Installed => ExtensionVersion != null;
+            /// <summary>pg_cron is in shared_preload_libraries in the config files but the server hasn't been restarted yet.</summary>
+            public bool PreloadPending => !Preloaded && HasCron(PendingLibraries);
+            public bool CanEnable => !Installed && !PreloadPending && (Available || Preloaded);
             public string Summary =>
-                !Preloaded ? "pg_cron is not loaded (not in shared_preload_libraries)"
+                !Preloaded && !Available ? "pg_cron isn't installed on this server: no pg_cron in pg_available_extensions. Install the pg_cron package for this PostgreSQL version first (there's no official Windows build)."
+                : PreloadPending ? "pg_cron is configured; RESTART PostgreSQL to load it, then reopen this page and press OK to create the extension"
+                : !Preloaded ? "pg_cron is installed but not loaded (not in shared_preload_libraries)"
                 : !Installed ? $"pg_cron is loaded but the extension isn't created in '{CronDatabase}'"
                 : Running ? $"running (pg_cron {ExtensionVersion}, jobs in '{CronDatabase}')"
                 : $"installed (pg_cron {ExtensionVersion}) but the scheduler isn't running";
@@ -32,12 +37,27 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
        current_setting('shared_preload_libraries') AS libs,
        current_setting('cron.database_name', true) AS cron_db,
        EXISTS (SELECT 1 FROM pg_stat_activity WHERE backend_type = 'pg_cron launcher' OR application_name = 'pg_cron scheduler')::text AS running,
-       EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_superuser')::text AS rds", ct))[0];
+       EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_superuser')::text AS rds,
+       EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron')::text AS available,
+       (SELECT pending_restart::text FROM pg_settings WHERE name = 'shared_preload_libraries') AS pending", ct))[0];
             var s = new Status
             {
                 Preloaded = r["preloaded"] == "true", PreloadLibraries = r["libs"], Running = r["running"] == "true", IsRds = r["rds"] == "true",
                 CronDatabase = string.IsNullOrEmpty(r["cron_db"]) ? "postgres" : r["cron_db"],
+                Available = r["available"] == "true", RestartPending = r["pending"] == "true",
             };
+            if (!s.Preloaded)
+            {
+                // What the config files say now (read on every query, no reload needed): shows a preload waiting for a restart.
+                // pg_file_settings is superuser / pg_read_all_settings only; without it pending_restart (after a reload) is the hint.
+                try
+                {
+                    var f = await Db.QueryAsync(reg, null,
+                        "SELECT setting FROM pg_file_settings WHERE name = 'shared_preload_libraries' ORDER BY seqno DESC LIMIT 1", ct);
+                    s.PendingLibraries = f.FirstOrDefault()?["setting"];
+                }
+                catch (Exception ex) { Diagnostics.Log.Info("pg_cron status: pg_file_settings: " + ex.Message); }
+            }
             if (s.Preloaded)
             {
                 try
@@ -49,6 +69,9 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
             }
             return s;
         }
+
+        private static bool HasCron(string libs) =>
+            (libs ?? "").Split(',').Any(x => x.Trim().Trim('"').Equals("pg_cron", StringComparison.OrdinalIgnoreCase));
 
         public static Task<Db.Rows> JobsAsync(ServerRegistration reg, string cronDb, CancellationToken ct) =>
             Db.QueryAsync(reg, cronDb, @"
@@ -75,10 +98,19 @@ LIMIT 500;";
             return tag + s + tag;
         }
 
-        /// <summary>Steps that enable pg_cron, as far as SQL can: preload needs a restart before CREATE EXTENSION can run.</summary>
-        public static List<ScriptStep> EnableSteps(Status s, string jobDatabase)
+        /// <summary>
+        /// Steps for the next phase of enabling pg_cron. PostgreSQL forces phases with restarts in between:
+        /// 1. shared_preload_libraries += pg_cron (restart). cron.database_name can't be set yet: until pg_cron is loaded
+        ///    ALTER SYSTEM rejects it as an unrecognized parameter. pg_cron then defaults to 'postgres'.
+        /// 2. Optional: a different jobs database via cron.database_name (another restart).
+        /// 3. CREATE EXTENSION pg_cron in the jobs database. Jobs can still run anywhere (cron.schedule_in_database).
+        /// </summary>
+        public static List<ScriptStep> EnableSteps(Status s, string jobDatabase, out bool restartNeeded)
         {
+            restartNeeded = false;
             var steps = new List<ScriptStep>();
+            // Preloading a library the server doesn't have stops PostgreSQL from starting after the restart.
+            if (!s.CanEnable) return steps;
             if (!s.Preloaded)
             {
                 var libs = string.Join(",", (s.PreloadLibraries ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Concat(new[] { "pg_cron" }));
@@ -86,16 +118,26 @@ LIMIT 500;";
                 {
                     steps.Add(new ScriptStep(null,
                         "-- Amazon RDS / Aurora: ALTER SYSTEM isn't allowed. In the DB (cluster) parameter group set\r\n" +
-                        $"--   shared_preload_libraries = {libs}\r\n--   cron.database_name      = {jobDatabase}\r\n" +
+                        $"--   shared_preload_libraries = {libs}\r\n--   cron.database_name      = {jobDatabase}  (optional; default postgres)\r\n" +
                         "-- reboot the instance, then connect to that database and run:\r\n" +
                         $"--   CREATE EXTENSION pg_cron;\r\nSELECT 1", true));
                     return steps;
                 }
                 steps.Add(new ScriptStep(null, $"ALTER SYSTEM SET shared_preload_libraries = {Db.Lit(libs)}", true));
+                steps.Add(new ScriptStep(null, "SELECT pg_reload_conf()  -- marks the setting pending_restart in pg_settings", true));
+                steps.Add(new ScriptStep(null,
+                    "-- Step 1 of 2. shared_preload_libraries takes effect only after a server RESTART (service restart / pg_ctl restart).\r\n" +
+                    "-- cron.database_name can't be set until pg_cron is loaded; it defaults to 'postgres'.\r\n" +
+                    "-- Step 2, after the restart: reopen Server Properties > PostgreSQL Agent and press OK (CREATE EXTENSION pg_cron).\r\nSELECT 1", true));
+                restartNeeded = true;
+                return steps;
+            }
+            if (!s.Installed && !string.IsNullOrEmpty(jobDatabase) && jobDatabase != s.CronDatabase)
+            {
                 steps.Add(new ScriptStep(null, $"ALTER SYSTEM SET cron.database_name = {Db.Lit(jobDatabase)}", true));
                 steps.Add(new ScriptStep(null,
-                    "-- shared_preload_libraries takes effect only after a server RESTART (pg_ctl restart / service restart).\r\n" +
-                    $"-- After the restart, connect to '{jobDatabase}' and run: CREATE EXTENSION pg_cron;\r\nSELECT 1", true));
+                    $"-- cron.database_name takes effect after a server RESTART. Then reopen this page and press OK to CREATE EXTENSION pg_cron in '{jobDatabase}'.\r\nSELECT 1", true));
+                restartNeeded = true;
                 return steps;
             }
             if (!s.Installed)

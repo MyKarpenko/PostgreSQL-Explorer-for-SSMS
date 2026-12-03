@@ -27,6 +27,19 @@ An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSM
 
 ![Server groups](docs/screenshots/server-groups.png)
 
+### Object Explorer
+
+Each connected server is a root node in SSMS's own Object Explorer. Under it are Databases, **Security** (Users, Roles and the built-in `pg_*` System Roles) and **PostgreSQL Agent**. Schemas list every object type, and the folders have SSMS's *New* commands:
+
+<p>
+<img src="docs/screenshots/object-explorer-security-agent.png" alt="Object Explorer with a PostgreSQL server: Databases, Security (Users, Roles, System Roles) and PostgreSQL Agent" width="420">
+<img src="docs/screenshots/object-explorer-schema-new-table.png" alt="Schema folders (Tables, Views, Functions, Procedures, Trigger Functions, Aggregates, Sequences, Types, Domains) and Tables > New Table" width="260">
+</p>
+
+A table's right-click menu has the familiar SSMS actions: Select Top 1000 Rows, an exact Count Rows, Size / Stats, Script Table as, Maintenance and Properties.
+
+<img src="docs/screenshots/table-context-menu.png" alt="Table context menu: Select Top 1000 Rows, Count Rows, Size / Stats, Script Table as, Maintenance, Properties" width="360">
+
 ### Multi-server queries
 
 - **Merge results** (on by default): result set *N* from every server is combined into one grid. If one server returns a different column list, its rows are shown in a separate grid instead of failing the query.
@@ -41,6 +54,14 @@ An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSM
 |---|---|---|
 | **Estimated Plan** | Ctrl+L | `EXPLAIN (COSTS, VERBOSE, FORMAT JSON)` for each statement. **Nothing is executed.** |
 | **Include Actual Plan** (toggle) + Execute | Ctrl+M, then F5 | `EXPLAIN (ANALYZE, COSTS, VERBOSE, BUFFERS, FORMAT JSON)` for each statement. **The query is executed** but no rows are returned. Statements that can't be explained (`SET`, `CREATE TEMP TABLE`, ...) run normally, so later statements see their effect. |
+
+**Include Actual Plan** runs the query and draws the plan with per-operator timings. Operators whose row estimate is off are flagged, and the Properties pane lists every EXPLAIN field:
+
+![Actual execution plan with a row-estimate warning and the Properties pane](docs/screenshots/actual-plan.png)
+
+**Estimated Plan** draws the same graph without running anything:
+
+![Estimated execution plan](docs/screenshots/estimated-plan.png)
 
 - **Safety:** under *Include Actual Plan*, data-changing statements (`INSERT` / `UPDATE` / `DELETE` / `MERGE`, data-modifying CTEs) run inside `BEGIN ... ROLLBACK`, or a `SAVEPOINT` if you're already in a transaction, so capturing a plan never commits. Read-only sessions reject them anyway.
 - **Graph:** the root operator is on the left and inputs flow in from the right. Each operator shows its **cost %** (exclusive cost relative to the statement) and, for actual plans, **exclusive time (%)** and **actual of estimated rows (%)**. Arrows are sized by row count. Ctrl+wheel zooms.
@@ -86,6 +107,8 @@ Right-click a server or database (Object Explorer) or a registration (*Connect >
 
 **More > Import Registered Servers** (or right-click a group) offers:
 
+<img src="docs/screenshots/import-menu.png" alt="Import Registered Servers menu: pgAdmin 4, DataGrip, DBeaver, PostgreSQL Explorer file" width="480">
+
 | Source | What's read | Notes |
 |---|---|---|
 | **pgAdmin 4** | A `servers.json` you export from pgAdmin (*Tools > Import/Export Servers > Export*) | Name, group, host, port, maintenance DB, user, SSL mode, comment |
@@ -95,15 +118,41 @@ Right-click a server or database (Object Explorer) or a registration (*Connect >
 
 Imported entries go under a group named after the tool (`DataGrip/...`, `pgAdmin/...`, `DBeaver/...`).
 
+Before anything is imported you see every connection found. Nothing is ticked by default, and re-importing the same file updates the existing entries in place:
+
+![Import from pgAdmin: four servers found and ticked](docs/screenshots/import-pgadmin.png)
+
+<img src="docs/screenshots/imported-group.png" alt="Imported servers under a pgAdmin group in PostgreSQL Registered Servers" width="280">
+
 **Passwords are never imported.** The importers only read the connection definitions your own tools saved on your machine, and they never read or decrypt any stored password. Secrets Manager and IAM entries connect with your AWS profile. Password entries prompt on first connect, and you can tick *Remember password* to save it to Windows Credential Manager.
 
 ## Changing things: Script first, OK second
 
 Every properties and New dialog builds a change script from what you edited. **Script > Script Action to New Query Window / Clipboard** and the **SQL** page show it; **OK** runs the same statements (one transaction per database, ALTER SYSTEM outside a transaction) after a confirmation. On a read-only registration OK offers to open the script instead. Nothing is written until you press OK on a registration with *Allow write sessions*.
 
+**New Table** covers columns, constraints, indexes, storage parameters, partitioning and `UNLOGGED`, and its **SQL** page shows the `CREATE TABLE` it will run:
+
+![New Table dialog, General page](docs/screenshots/new-table-dialog.png)
+
+**New User / New Role** has the pgAdmin pages plus **Database Access**, which grants on existing objects and on future ones through `ALTER DEFAULT PRIVILEGES`. The new user appears under Security > Users straight away:
+
+<p>
+<img src="docs/screenshots/new-user-dialog.png" alt="New User dialog with General, Definition, Privileges, Membership, Parameters, Database Access, Securables, Default Privileges and SQL pages" width="620">
+<img src="docs/screenshots/users-folder.png" alt="Security > Users showing the new user" width="240">
+</p>
+
+**PostgreSQL Agent** (pg_cron) has its own Object Explorer node. **Server Properties > PostgreSQL Agent** shows whether the server is ready and walks through enabling it. PostgreSQL needs a restart between the two steps: OK adds pg_cron to `shared_preload_libraries`, and after the restart OK again creates the extension. If the server doesn't have the pg_cron package installed, the page says so and won't enable it, because preloading a missing library stops PostgreSQL from starting.
+
+<p>
+<img src="docs/screenshots/server-properties-agent.png" alt="Server Properties, PostgreSQL Agent page with the pg_cron status" width="560">
+<img src="docs/screenshots/agent-menu.png" alt="PostgreSQL Agent context menu: New Job, View History, Enable / Properties" width="240">
+</p>
+
 ## Read-only by default
 
 Every session runs `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`. Before any write can run, two things have to happen: the registration is marked *Allow write sessions*, **and** the query window is switched to **READ WRITE** (which shows a change-management reminder). This is a guardrail, not a security boundary, since a user can `SET` it back. Real enforcement belongs in database roles.
+
+<img src="docs/screenshots/edit-registration.png" alt="Edit Server Registration with Allow write sessions (default is read-only)" width="420">
 
 ## Authentication
 
@@ -172,6 +221,8 @@ You need SSMS **22.6 or later** (x64 or ARM64).
 3. Double-click the `.vsix`. If it doesn't open, run SSMS's own installer instead (see below).
 4. Start SSMS, then open **Tools > PostgreSQL Registered Servers**.
 
+<img src="docs/screenshots/tools-menu.png" alt="SSMS Tools menu with PostgreSQL Registered Servers, New PostgreSQL Query and Re-attach to Object Explorer" width="420">
+
 ### From source
 
 You need Visual Studio 2022/2026 or Build Tools with MSBuild. The VS SDK is pulled from NuGet, so you don't need the workload.
@@ -222,7 +273,7 @@ The project compiles against `SqlWorkbench.Interfaces.dll`, `ObjectExplorer.dll`
 - F5 / Ctrl+E may be claimed by the SSMS shell before the hosted control sees them. The **Execute** button always works.
 - Query windows are transient and are not restored on restart.
 - The New Table dialog creates tables; changing the columns of an existing table (a full table designer) isn't there yet.
-- PostgreSQL Agent was tested against its SQL and the catalog queries, not yet against a live pg_cron install.
+- PostgreSQL Agent: pg_cron has no official Windows build, so on a Windows PostgreSQL the Agent page shows the package as missing and won't enable it (preloading a missing library stops the server from starting).
 - Ideas (several from pgAdmin): Dependencies / Dependents, Search Objects, a Grant Wizard for many objects at once, server logs through the RDS API, export via `COPY TO STDOUT`, Schema Diff, plans in multi-server windows, and bulk registration from Secrets Manager.
 
 ## License

@@ -34,6 +34,9 @@ namespace SsmsPgExplorer.Admin
         /// <summary>Called on the UI thread after OK applied the changes (e.g. refresh the tree node).</summary>
         public Action Applied { get; set; }
 
+        /// <summary>Shown after a successful apply, e.g. "restart the server to finish".</summary>
+        protected virtual string AfterApplyMessage => null;
+
         protected ObjectDialog(ServerRegistration server, string database, string title)
         {
             Server = server;
@@ -209,6 +212,8 @@ namespace SsmsPgExplorer.Admin
             {
                 await Task.Run(() => Db.ApplyAsync(Server, steps, CancellationToken.None));
                 DialogResult = DialogResult.OK;
+                var after = AfterApplyMessage;
+                if (after != null) MessageBox.Show(this, after, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 try { Applied?.Invoke(); } catch (Exception ex) { Diagnostics.Log.Info("post-apply refresh failed: " + ex.Message); }
                 Close();
             }
