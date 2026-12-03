@@ -149,7 +149,9 @@ FROM pg_settings ORDER BY category, name", ct);
             foreach (var d in _extDb.Items) _agentDb.Items.Add(d);
             _agentDb.SelectedItem = _agentDb.Items.Contains(_cron.CronDatabase) ? _cron.CronDatabase : _agentDb.Items.Cast<object>().FirstOrDefault();
             _agentEnable.Checked = _cron.Installed || _cron.PreloadPending;
-            _agentEnable.Enabled = _cron.CanEnable;
+            // A pending preload can be taken back before the restart (untick + OK), which matters when the package is missing.
+            _agentEnable.Enabled = _cron.CanEnable || _cron.CanUndoPending;
+            if (_cron.Dangerous) { _agentEnable.Text = "Enable PostgreSQL Agent (pg_cron)  -  untick and press OK to undo"; _agentEnable.ForeColor = System.Drawing.Color.OrangeRed; }
             // Until pg_cron is loaded the jobs database is pg_cron's default ('postgres'): ALTER SYSTEM can't set cron.database_name yet.
             _agentDb.Enabled = _cron.CanEnable && (_cron.Preloaded || _cron.IsRds);
             if (_startPage != null) SelectPage(_startPage);
@@ -230,6 +232,8 @@ FROM pg_database WHERE datallowconn ORDER BY age(datfrozenxid) DESC", Cancellati
         {
             var steps = new List<ScriptStep>();
             _restartNeeded = false;
+            if (!_agentEnable.Checked && _cron != null && _cron.CanUndoPending)
+                steps.AddRange(CronAgent.UndoPendingSteps(_cron));
             if (_agentEnable.Checked && _cron != null && _cron.CanEnable)
             {
                 steps.AddRange(CronAgent.EnableSteps(_cron, _agentDb.SelectedItem as string ?? _cron.CronDatabase, out var restart));

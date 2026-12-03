@@ -16,13 +16,20 @@ namespace SsmsPgExplorer.Admin
         public sealed class Status
         {
             public bool Preloaded, Running, IsRds, Available, RestartPending;
-            public string CronDatabase, ExtensionVersion, PreloadLibraries, PendingLibraries;
+            public string CronDatabase, ExtensionVersion, PreloadLibraries, PendingLibraries, PendingSource;
             public bool Installed => ExtensionVersion != null;
             /// <summary>pg_cron is in shared_preload_libraries in the config files but the server hasn't been restarted yet.</summary>
             public bool PreloadPending => !Preloaded && HasCron(PendingLibraries);
             public bool CanEnable => !Installed && !PreloadPending && (Available || Preloaded);
+            /// <summary>The next restart would load a library the server doesn't have: PostgreSQL would not start.</summary>
+            public bool Dangerous => PreloadPending && !Available;
+            /// <summary>The pending value came from ALTER SYSTEM (postgresql.auto.conf), so ALTER SYSTEM can take it back.</summary>
+            public bool CanUndoPending => PreloadPending && !IsRds &&
+                (PendingSource == null || PendingSource.EndsWith("postgresql.auto.conf", StringComparison.OrdinalIgnoreCase));
             public string Summary =>
-                !Preloaded && !Available ? "pg_cron isn't installed on this server: no pg_cron in pg_available_extensions. Install the pg_cron package for this PostgreSQL version first (there's no official Windows build)."
+                Dangerous ? "DANGER: pg_cron is set to load at the next restart, but the pg_cron package isn't installed: PostgreSQL will NOT start. " +
+                            (CanUndoPending ? "Untick 'Enable' and press OK to undo it." : $"Remove pg_cron from shared_preload_libraries in {PendingSource}.")
+                : !Preloaded && !Available ? "pg_cron isn't installed on this server: no pg_cron in pg_available_extensions. Install the pg_cron package for this PostgreSQL version first (there's no official Windows build)."
                 : PreloadPending ? "pg_cron is configured; RESTART PostgreSQL to load it, then reopen this page and press OK to create the extension"
                 : !Preloaded ? "pg_cron is installed but not loaded (not in shared_preload_libraries)"
                 : !Installed ? $"pg_cron is loaded but the extension isn't created in '{CronDatabase}'"
@@ -53,8 +60,9 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
                 try
                 {
                     var f = await Db.QueryAsync(reg, null,
-                        "SELECT setting FROM pg_file_settings WHERE name = 'shared_preload_libraries' ORDER BY seqno DESC LIMIT 1", ct);
+                        "SELECT setting, sourcefile FROM pg_file_settings WHERE name = 'shared_preload_libraries' ORDER BY seqno DESC LIMIT 1", ct);
                     s.PendingLibraries = f.FirstOrDefault()?["setting"];
+                    s.PendingSource = f.FirstOrDefault()?["sourcefile"];
                 }
                 catch (Exception ex) { Diagnostics.Log.Info("pg_cron status: pg_file_settings: " + ex.Message); }
             }
@@ -69,6 +77,19 @@ SELECT (current_setting('shared_preload_libraries') ~ '(^|[ ,])pg_cron($|[ ,])')
             }
             return s;
         }
+
+        /// <summary>
+        /// Library names from a shared_preload_libraries value as the server or a config file shows it
+        /// (<c>a, b</c>, <c>"a", "b"</c>, or a mangled <c>"a,b"</c> from an earlier single-literal ALTER SYSTEM).
+        /// </summary>
+        private static IEnumerable<string> LibraryNames(string value) =>
+            (value ?? "").Split(',').Select(x => x.Trim().Trim('"').Trim()).Where(x => x.Length > 0);
+
+        /// <summary>
+        /// A list GUC has to be given to ALTER SYSTEM as separate literals: <c>= 'a', 'b'</c>.
+        /// A single <c>'a,b'</c> is stored as ONE quoted name ("a,b") and the server won't start.
+        /// </summary>
+        private static string ListLiterals(IEnumerable<string> names) => string.Join(", ", names.Select(Db.Lit));
 
         private static bool HasCron(string libs) =>
             (libs ?? "").Split(',').Any(x => x.Trim().Trim('"').Equals("pg_cron", StringComparison.OrdinalIgnoreCase));
@@ -113,7 +134,8 @@ LIMIT 500;";
             if (!s.CanEnable) return steps;
             if (!s.Preloaded)
             {
-                var libs = string.Join(",", (s.PreloadLibraries ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Concat(new[] { "pg_cron" }));
+                var list = LibraryNames(s.PreloadLibraries).Concat(new[] { "pg_cron" }).ToList();
+                var libs = string.Join(",", list);
                 if (s.IsRds)
                 {
                     steps.Add(new ScriptStep(null,
@@ -123,7 +145,7 @@ LIMIT 500;";
                         $"--   CREATE EXTENSION pg_cron;\r\nSELECT 1", true));
                     return steps;
                 }
-                steps.Add(new ScriptStep(null, $"ALTER SYSTEM SET shared_preload_libraries = {Db.Lit(libs)}", true));
+                steps.Add(new ScriptStep(null, $"ALTER SYSTEM SET shared_preload_libraries = {ListLiterals(list)}", true));
                 steps.Add(new ScriptStep(null, "SELECT pg_reload_conf()  -- marks the setting pending_restart in pg_settings", true));
                 steps.Add(new ScriptStep(null,
                     "-- Step 1 of 2. shared_preload_libraries takes effect only after a server RESTART (service restart / pg_ctl restart).\r\n" +
@@ -146,6 +168,19 @@ LIMIT 500;";
                 steps.Add(new ScriptStep(s.CronDatabase,
                     "-- Optional: let a non-superuser role manage its own jobs:\r\n--   GRANT USAGE ON SCHEMA cron TO some_role;\r\nSELECT 1"));
             }
+            return steps;
+        }
+
+        /// <summary>Takes back a pg_cron preload that hasn't taken effect yet (restores the libraries the server runs with).</summary>
+        public static List<ScriptStep> UndoPendingSteps(Status s)
+        {
+            var steps = new List<ScriptStep>();
+            if (!s.CanUndoPending) return steps;
+            var keep = LibraryNames(s.PendingLibraries).Where(x => !HasCron(x)).ToList();
+            steps.Add(new ScriptStep(null, keep.Count == 0
+                ? "ALTER SYSTEM RESET shared_preload_libraries"
+                : $"ALTER SYSTEM SET shared_preload_libraries = {ListLiterals(keep)}", true));
+            steps.Add(new ScriptStep(null, "SELECT pg_reload_conf()", true));
             return steps;
         }
 
