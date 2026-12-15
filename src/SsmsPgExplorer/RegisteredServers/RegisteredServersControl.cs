@@ -605,14 +605,28 @@ namespace SsmsPgExplorer.RegisteredServers
 
         internal static string Prompt(string title, string label, string value)
         {
-            using (var f = new Form { Text = title, Width = 380, Height = 140, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false })
+            // Laid out by TableLayoutPanel and auto-sized (like PasswordPrompt), so it scales with DPI and the label wraps
+            // instead of being cut off.
+            using (var f = new Form
             {
-                var l = new Label { Text = label, Left = 10, Top = 10, Width = 340 };
-                var t = new TextBox { Text = value, Left = 10, Top = 32, Width = 340 };
-                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = 194, Top = 64, Width = 75 };
-                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 275, Top = 64, Width = 75 };
-                f.Controls.AddRange(new Control[] { l, t, ok, cancel });
+                Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            })
+            {
+                var scale = f.DeviceDpi / 96f;
+                var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(12), Dock = DockStyle.Fill };
+                layout.Controls.Add(new Label { Text = label, AutoSize = true, MaximumSize = new Size((int)(400 * scale), 0), Margin = new Padding(3, 0, 3, 6) });
+                var t = new TextBox { Text = value, Dock = DockStyle.Fill, MinimumSize = new Size((int)(400 * scale), 0) };
+                layout.Controls.Add(t);
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 10, 0, 0) };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
+                buttons.Controls.Add(cancel);
+                buttons.Controls.Add(ok);
+                layout.Controls.Add(buttons);
+                f.Controls.Add(layout);
                 f.AcceptButton = ok; f.CancelButton = cancel;
+                f.Shown += (s, e) => { t.Focus(); t.SelectionStart = t.TextLength; };
                 return f.ShowDialog() == DialogResult.OK ? t.Text : null;
             }
         }
