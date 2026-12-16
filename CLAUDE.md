@@ -19,10 +19,20 @@ An SSMS 22 VSIX extension (C#, .NET Framework 4.8, WinForms hosted in VS tool wi
   - That's why there is no CI yet: hosted runners have no SSMS. The options are to install SSMS on a Windows runner, or to commit small reference-only stubs of those three assemblies.
 - Version lives in **three places**; bump them together: `source.extension.vsixmanifest` (`Identity Version`), `source.extension.cs` (`Version`), `Properties/AssemblyInfo.cs`.
 - `source.extension.cs` and `VSCommandTable.cs` are **hand-maintained**. The VS custom tools (VsixManifestGenerator / VsctGenerator) only run inside the IDE, so keep them in sync with the manifest and `.vsct` by hand.
-- Release: bump the version, then `build.ps1`, commit, push, then:
+- Release: bump the version, then `build.ps1`, run the tests (below), commit, push, then:
   `gh release create vX.Y.Z src\SsmsPgExplorer\bin\Release\SsmsPgExplorer.vsix --title ... --notes-file ... [--prerelease]`
 - SSMS 22 has **no Manage Extensions dialog**. Install and uninstall go through `VSIXInstaller.exe` in the SSMS IDE folder. Extension id: `SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64`.
 - Installed location (per user): `%LOCALAPPDATA%\Microsoft\SSMS\22.0_<hash>\Extensions\<random>\`. Check that the package loaded with `Ssms.exe /log`, then look for `SsmsPgExplorerPackage` in `%APPDATA%\Microsoft\SSMS\22.0_<hash>\ActivityLog.xml`.
+
+## Tests
+
+There is no unit-test project (compiling needs SSMS, so there is no CI either). Tests are PowerShell scripts in `tests/` that drive the built DLL against a throwaway Docker container, following the harness pattern under *Admin dialogs: rules*. Run them after `build.ps1` and before a release:
+
+```powershell
+.\tests\ScriptRoundTrip.ps1              # postgres:16; -Image postgres:18 for another version, -Keep to leave the container up
+```
+
+- `ScriptRoundTrip.ps1`: Script Table as CREATE on `sales."Orders"` / `sales."OrderItems"` (mixed case, spaces, an embedded `"`, a reserved word, `qty` vs `"Qty"`, mixed-case constraint / index names, comments with quotes), replayed in an empty database. Fails if the replay errors, if the copy's catalog differs (schema, exact names, columns, defaults, identity, constraints, indexes, comments), or if scripting the copy doesn't reproduce the same SQL. Planting an unquoted mixed-case name or dropping the schema from `TableScripter` makes it fail.
 
 ## Layout
 
@@ -43,6 +53,7 @@ An SSMS 22 VSIX extension (C#, .NET Framework 4.8, WinForms hosted in VS tool wi
 | `Plans/` | `PlanModel` (`PlanParser.Parse` of `EXPLAIN (FORMAT JSON)`: exclusive cost / time, row-estimate factor, warnings; `ToText`), `PlanGraph` (custom-painted SSMS-style graph: root left, arrows sized by rows, hit-test, Ctrl+wheel zoom), `PlanView` (statement picker, Properties, Text / JSON, Open in PEV2). |
 | `Query/SqlSplitter.cs` | Top-level `;` splitter (quotes, `E''`, `$tag$`, nested comments), `IsExplainable`, `MayWrite`. Used by plans; plain Execute still sends the whole batch. |
 | `UI/` | `Theme` (VS color tokens -> WinForms, custom flat `ToolStripRenderer`), `ClickThroughToolStrip`. |
+| `tests/` (repo root) | PowerShell round-trip tests against a throwaway `postgres` container (see Tests). |
 | `Diagnostics/Log.cs` | `%APPDATA%\SsmsPgExplorer\log.txt` (rolls at 1 MB). Never logs secrets or query results. |
 
 ## Object Explorer integration (the fragile part)
