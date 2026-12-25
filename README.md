@@ -285,6 +285,12 @@ The project compiles against `SqlWorkbench.Interfaces.dll`, `ObjectExplorer.dll`
 - PostgreSQL Agent: SQL can't install the pg_cron package. Linux servers need the PGDG package; Windows servers need a source build (automated only when the server is on the same machine as SSMS).
 - Ideas (several from pgAdmin): Dependencies / Dependents, Search Objects, a Grant Wizard for many objects at once, server logs through the RDS API, export via `COPY TO STDOUT`, Schema Diff, plans in multi-server windows, and bulk registration from Secrets Manager.
 
+## Support
+
+PostgreSQL Explorer is free and open source. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko) or star the repo.
+
+Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. [Message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
+
 ## License
 
 MIT. See [LICENSE](LICENSE.txt). The VSIX redistributes Npgsql (PostgreSQL License), Community.VisualStudio.Toolkit (Apache-2.0) and several .NET libraries (MIT); see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also included in the package.
