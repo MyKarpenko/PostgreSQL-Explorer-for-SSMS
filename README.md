@@ -289,7 +289,7 @@ The project compiles against `SqlWorkbench.Interfaces.dll`, `ObjectExplorer.dll`
 
 PostgreSQL Explorer is free and open source. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko) or star the repo.
 
-Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. [Message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
+Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. See [karpenkodba.com](https://karpenkodba.com) or [message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
 
 ## License
 
