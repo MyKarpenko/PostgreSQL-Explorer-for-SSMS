@@ -105,7 +105,7 @@ To re-probe SSMS internals after an SSMS update, load the IDE assemblies by refl
 - **"Registrations disappear" = AppData redirection, not a store bug.** If SSMS is started from a packaged (MSIX) app, such as some terminals or AI-assistant desktop apps, Windows redirects its `%APPDATA%` writes into that app's `%LOCALAPPDATA%\Packages\<app>\LocalCache\Roaming\...`. That SSMS and an SSMS started from the Start menu then see different `registered-servers.json` files. Diagnose with `fsutil hardlink list "%APPDATA%\SsmsPgExplorer\registered-servers.json"` (a `...\Packages\...\LocalCache\...` path confirms it). Start SSMS normally when testing.
 - Tested end to end: importing from DataGrip (including AWS Secrets Manager data sources over SSO) and DBeaver, the import dialog's selection and filter, Object Explorer attach via the service proxy, Execute buttons, group move / rename / delete, and multi-server queries.
 - Editor: plain `TextBox`. A real editor (syntax highlighting, IntelliSense) would be the biggest UX win.
-- Ideas: plans in multi-server windows, plan comparison, bulk registration from Secrets Manager, CI (see Build), `.editorconfig` support for Format SQL.
+- Ideas and candidate features: [`docs/ROADMAP.md`](docs/ROADMAP.md) (pgAdmin comparison, suggested order). Also CI (see Build).
 
 ## Conventions
 
