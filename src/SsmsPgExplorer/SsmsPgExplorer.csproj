@@ -109,6 +109,42 @@
     <Compile Include="Activity\JobActivityControl.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <Compile Include="Data\Csv.cs" />
+    <Compile Include="EditData\EditPlan.cs" />
+    <Compile Include="EditData\EditDataWindow.cs" />
+    <Compile Include="EditData\EditDataControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Admin\ObjectPropertiesDialogs.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Dependencies\DependenciesDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Tasks\PgTools.cs" />
+    <Compile Include="Tasks\ToolDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Tasks\BackupDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Tasks\RestoreDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Search\SearchSql.cs" />
+    <Compile Include="Search\SearchWindow.cs" />
+    <Compile Include="Search\SearchControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Data\ExportDataDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Data\ImportDataDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Activity\TopQueriesControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Activity\MetricTile.cs">
       <SubType>Component</SubType>
     </Compile>

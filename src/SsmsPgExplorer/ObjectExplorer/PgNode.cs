@@ -41,6 +41,10 @@ namespace SsmsPgExplorer.ObjectExplorer
 
         protected PgNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
 
+        /// <summary>Children loaded (not the "Loading..." placeholder); false again after a failed load or a refresh.</summary>
+        internal bool IsLoaded => _loaded;
+        internal bool IsLoadingChildren => _loading;
+
         public ServerRegistration Server { get; }
         public string Database { get; }
 

@@ -94,6 +94,37 @@ namespace SsmsPgExplorer.Connection
             return conn;
         }
 
+        /// <summary>
+        /// libpq environment for pg_dump / pg_restore / psql: same host, user and credentials as a connection
+        /// (Secrets Manager / IAM token resolved here). The password goes in PGPASSWORD, never on the command line.
+        /// </summary>
+        public static async Task<System.Collections.Generic.Dictionary<string, string>> LibpqEnvironmentAsync(ServerRegistration reg, string database, CancellationToken ct)
+        {
+            if (reg.Auth == AuthMode.RdsIam) Forget(reg.Id);   // fresh token: it must outlive process start-up
+            var r = await ResolveAsync(reg, ct).ConfigureAwait(false);
+            string ssl;
+            switch ((reg.SslMode ?? "").ToLowerInvariant())
+            {
+                case "disable": ssl = "disable"; break;
+                case "allow": ssl = "allow"; break;
+                case "prefer": ssl = "prefer"; break;
+                case "verifyca": ssl = "verify-ca"; break;
+                case "verifyfull": ssl = "verify-full"; break;
+                default: ssl = "require"; break;
+            }
+            return new System.Collections.Generic.Dictionary<string, string>
+            {
+                ["PGHOST"] = r.Host,
+                ["PGPORT"] = r.Port.ToString(),
+                ["PGUSER"] = r.User,
+                ["PGPASSWORD"] = r.Password ?? "",
+                ["PGDATABASE"] = string.IsNullOrWhiteSpace(database) ? r.Database : database,
+                ["PGSSLMODE"] = ssl,
+                ["PGAPPNAME"] = AppName,
+                ["PGCONNECT_TIMEOUT"] = "15",
+            };
+        }
+
         public static async Task SetReadOnlyAsync(NpgsqlConnection conn, bool readOnly, CancellationToken ct)
         {
             using (var cmd = new NpgsqlCommand(readOnly

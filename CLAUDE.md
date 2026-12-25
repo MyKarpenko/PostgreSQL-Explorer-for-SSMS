@@ -33,6 +33,8 @@ There is no unit-test project (compiling needs SSMS, so there is no CI either). 
 ```
 
 - `ScriptRoundTrip.ps1`: Script Table as CREATE on `sales."Orders"` / `sales."OrderItems"` (mixed case, spaces, an embedded `"`, a reserved word, `qty` vs `"Qty"`, mixed-case constraint / index names, comments with quotes), replayed in an empty database. Fails if the replay errors, if the copy's catalog differs (schema, exact names, columns, defaults, identity, constraints, indexes, comments), or if scripting the copy doesn't reproduce the same SQL. Planting an unquoted mixed-case name or dropping the schema from `TableScripter` makes it fail.
+- `CopyRoundTrip.ps1`: Export / Import Data engines. Awkward values (NULL vs `''`, quotes, delimiters, CR/LF, backslashes, `\.`, leading spaces, Unicode) exported, re-imported with columns mapped out of order, compared row by row; a bad row must roll the whole import back; TRUNCATE + TSV.
+- `EditDataRoundTrip.ps1`: Edit Top 200 Rows. Key / read-only column detection, save of updates + inserts + deletes, a row changed behind the grid must roll everything back, and Script Changes must equal what Save runs (including a value containing `$1::`).
 
 ## Layout
 
@@ -49,7 +51,12 @@ There is no unit-test project (compiling needs SSMS, so there is no CI either). 
 | `Import/` | `Importers` (pgAdmin `servers.json`, DataGrip `.idea/dataSources(.local).xml`, DBeaver `data-sources*.json`, merge/upsert), `ImportDialog` (preview, nothing ticked by default, filter, highlighted-rows fallback). |
 | `Scripting/` | `ScriptingOptions` (SSMS option names/defaults, JSON in `%APPDATA%`; `[OnDeserializing]` re-applies defaults for missing keys) + dialog, `TableScripter` (CREATE / DROP / DROP+CREATE from pg_catalog deparsers; sets `search_path = pg_catalog` so references come out schema-qualified). |
 | `Admin/` | SSMS-style object dialogs. `ObjectDialog` (base: page list, Script drop-down, live SQL page, OK applies `BuildScript()` via `Db.ApplyAsync`: one transaction per database, `ScriptStep.NoTransaction` for ALTER SYSTEM), `Db` (text-only reads, script text, apply), `Grids` (`PropertyList`, `SettingsGrid` with pending edits that survive filtering, `PrivilegeGrid` diffing to GRANT / REVOKE / ALTER DEFAULT PRIVILEGES), `Privileges` (privilege sets, client-side SCRAM-SHA-256 verifier), `StorageParams` (table reloptions and the server GUC each falls back to), dialogs for server / table / sequence / role / new table / job, `CronAgent` (pg_cron status, enable steps, schedule text), `Reports`. |
-| `Activity/` | `ActivityWindow` (multi-instance document), `ActivityControl` (`pg_stat_activity` + `pg_blocking_pids`, auto refresh, filter, Cancel / Kill via `pg_cancel_backend` / `pg_terminate_backend` with confirmation + log). |
+| `Activity/` | `ActivityWindow` (multi-instance document), `ActivityControl` (`pg_stat_activity` + `pg_blocking_pids`, auto refresh, filter, Cancel / Kill via `pg_cancel_backend` / `pg_terminate_backend` with confirmation + log), `TopQueriesControl` (`pg_stat_statements` tab, PG13+ column names detected, client-side baseline deltas). |
+| `Data/` | `Csv` (RFC 4180 reader / PG COPY CSV writer), `ExportDataDialog` / `ImportDataDialog` (client-side `COPY` via Npgsql text import / export; import is one transaction). |
+| `Tasks/` | `PgTools` (find `pg_dump` / `pg_restore` / `psql`, run with libpq env, kill tree on cancel, pipe through a line filter), `ToolDialog` base, `BackupDialog`, `RestoreDialog` (format sniffing; PG17+ tools into <=16 go through `pg_restore -f -` filtered into `psql`). |
+| `Search/` | `SearchSql` (one UNION over the catalogs), `SearchControl` / `SearchWindow` (document; Locate via `ObjectExplorerBridge.LocateAsync`). |
+| `Dependencies/` | `DependenciesDialog` (pg_depend both ways, lazy tree). |
+| `EditData/` | `EditPlan` (`TableMeta` key detection, `RowChange`, UPDATE / DELETE with optimistic checks, `Script()` = what `ApplyAsync` runs), `EditDataControl` / `EditDataWindow`. |
 | `Plans/` | `PlanModel` (`PlanParser.Parse` of `EXPLAIN (FORMAT JSON)`: exclusive cost / time, row-estimate factor, warnings; `ToText`), `PlanGraph` (custom-painted SSMS-style graph: root left, arrows sized by rows, hit-test, Ctrl+wheel zoom), `PlanView` (statement picker, Properties, Text / JSON, Open in PEV2). |
 | `Query/SqlSplitter.cs` | Top-level `;` splitter (quotes, `E''`, `$tag$`, nested comments), `IsExplainable`, `MayWrite`. Used by plans; plain Execute still sends the whole batch. |
 | `UI/` | `Theme` (VS color tokens -> WinForms, custom flat `ToolStripRenderer`), `ClickThroughToolStrip`. |
@@ -79,6 +86,9 @@ To re-probe SSMS internals after an SSMS update, load the IDE assemblies by refl
 - Code-built forms don't auto-scale. Size dialogs with `DeviceDpi / 96f` and use `AutoSize` layouts, or buttons get clipped at 150% DPI.
 - `ServerStore.Load()` **throws** on an unreadable file and never returns empty. Returning empty would let the next save wipe every registration. Saves keep `registered-servers.json.bak`, and duplicate ids get re-keyed on load.
 - Query sessions are **unpooled**, one per server per query window, so `SET` and temp tables persist. Catalog/tree queries use pooled connections. Pooled connections are `DISCARD ALL`'d on return, so the read-only `SET SESSION CHARACTERISTICS` runs on every open.
+- **Auto-hidden Object Explorer opened programmatically** (`View.ObjectExplorer` from Locate) slides out *under* our WinForms documents: both are sibling HWNDs of the main window. Raise the tree's host HWND (`ObjectExplorerBridge.RaiseTreeHost`). Opening it by hand is fine.
+- `'1259'::regclass` looks up a relation *named* 1259. A class oid passed as text must be compared as text against `pg_class.oid`, never cast through `regclass`.
+- A `ComboBox` with `DropDownStyle.DropDown` doesn't raise `SelectedIndexChanged` while typing: hook `TextChanged` too, or previews go stale.
 - `QueryRunner` sets `AllResultTypesAreUnknown = true`, so every value comes back as text (psql-like, no type-mapping failures).
 - Keyboard accelerators (F5 / Ctrl+E) may be claimed by the SSMS shell before the hosted control sees them. The Execute button is the reliable path.
 

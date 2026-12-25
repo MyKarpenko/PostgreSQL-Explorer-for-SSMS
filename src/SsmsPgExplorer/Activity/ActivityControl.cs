@@ -106,6 +106,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
         private Dictionary<string, long> _waitNow = new Dictionary<string, long>();
         private long _waitRounds;
         private DateTime _waitSince = DateTime.Now;
+        private TopQueriesControl _topQueries;
         private bool? _waitSampling;   // pg_wait_sampling installed in this database
         private int _waitPeriodMs = 10;
 
@@ -163,8 +164,13 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
             processes.Controls.Add(split);
             var waitsTab = new TabPage("Resource Waits");
             waitsTab.Controls.Add(waitsPage);
+            var topTab = new TabPage("Top Queries");
+            _topQueries = new TopQueriesControl(server, database) { Dock = DockStyle.Fill };
+            topTab.Controls.Add(_topQueries);
             tabs.TabPages.Add(processes);
             tabs.TabPages.Add(waitsTab);
+            tabs.TabPages.Add(topTab);
+            tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedTab == topTab) _topQueries.RefreshIfVisible(); };
 
             Controls.Add(tabs);
             Controls.Add(_overview);
@@ -260,6 +266,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
                 else if (overviewError != null) _hostNote.Text = "Overview failed: " + overviewError;
                 UpdateWaits();
                 SampleHost();
+                _topQueries?.RefreshIfVisible();
                 if (error != null)
                 {
                     _state.Text = "Refresh failed: " + ConnectionFactory.Describe(error);

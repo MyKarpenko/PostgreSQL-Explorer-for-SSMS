@@ -232,6 +232,64 @@ namespace SsmsPgExplorer.ObjectExplorer
             node.EnumerateChildren();
         }
 
+        /// <summary>
+        /// Expands the connected server's tree along <paramref name="path"/> (one predicate per level, loading lazily) and selects the last match.
+        /// Returns null on success, otherwise why it stopped.
+        /// </summary>
+        public static async System.Threading.Tasks.Task<string> LocateAsync(ServerRegistration reg, IList<(string label, Func<PgNode, bool> match)> path)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (!IsAttached || !Connected.TryGetValue(reg.Id, out var server) || server.TreeView != _tree)
+                return $"'{reg.DisplayName}' is not connected in Object Explorer. Connect it, then try again.";
+            PgNode node = server;
+            foreach (var (label, match) in path)
+            {
+                if (!node.IsLoaded)
+                {
+                    node.Expand();
+                    node.EnumerateChildren();
+                    for (var i = 0; i < 300 && !node.IsLoaded; i++)
+                    {
+                        await System.Threading.Tasks.Task.Delay(100);
+                        if (!node.IsLoaded && !node.IsLoadingChildren) break;   // load failed
+                    }
+                    if (!node.IsLoaded) return $"Couldn't expand '{node.Text}'.";
+                }
+                var next = node.Nodes.OfType<PgNode>().FirstOrDefault(match);
+                if (next == null) return $"'{label}' not found under '{node.Text}' (refresh the node if it was created after the tree loaded).";
+                node = next;
+            }
+            try { await Community.VisualStudio.Toolkit.VS.Commands.ExecuteAsync("View.ObjectExplorer"); } catch { }
+            node.EnsureVisible();
+            _tree.SelectedNode = node;
+            _tree.Focus();
+            // An auto-hidden Object Explorer slides out as a sibling HWND of our WinForms documents, which stay above it in
+            // z-order when the flyout is opened programmatically (opening it by hand reorders them). Raise its host window,
+            // now and once the slide-out has been laid out.
+            RaiseTreeHost();
+            void Raise(object s, EventArgs e) { Application.Idle -= Raise; RaiseTreeHost(); }
+            Application.Idle += Raise;
+            return null;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hWnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        private static void RaiseTreeHost()
+        {
+            try
+            {
+                if (_tree == null || !_tree.IsHandleCreated) return;
+                var root = GetAncestor(_tree.Handle, 2 /* GA_ROOT */);
+                var h = _tree.Handle;
+                for (var p = GetParent(h); p != IntPtr.Zero && p != root; p = GetParent(h)) h = p;
+                if (h != root) SetWindowPos(h, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE|NOMOVE|NOACTIVATE */);
+            }
+            catch { }
+        }
+
         public static void Disconnect(PgServerNode node)
         {
             ThreadHelper.ThrowIfNotOnUIThread();

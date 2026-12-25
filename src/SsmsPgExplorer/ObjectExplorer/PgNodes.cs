@@ -60,6 +60,20 @@ namespace SsmsPgExplorer.ObjectExplorer
             return root;
         }
 
+        public static void ShowDependencies(ServerRegistration server, string db, string catalog, long oid, string name) =>
+            ShowForm(() => new Dependencies.DependenciesDialog(server, db, catalog, oid, name));
+
+        /// <summary>Shows a plain Form modally (Back Up, Restore, Import / Export Data).</summary>
+        public static void ShowForm(Func<Form> create)
+        {
+            try { using (var d = create()) d.ShowDialog(); }
+            catch (Exception ex)
+            {
+                Diagnostics.Log.Info("dialog failed: " + ex);
+                MessageBox.Show(ConnectionFactory.Describe(ex), Vsix.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
         /// <summary>Shows an object dialog modally; <paramref name="refresh"/> runs after OK applied changes.</summary>
         public static void ShowDialog(Func<ObjectDialog> create, Action refresh = null)
         {
@@ -213,6 +227,11 @@ namespace SsmsPgExplorer.ObjectExplorer
         {
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Database)));
+            items.Add("Search Objects...", null, (s, e) => Run(() => Search.SearchWindow.OpenAsync(Server, Database)));
+            var tasks = new ToolStripMenuItem("Tasks");
+            tasks.DropDownItems.Add("Back Up...", null, (s, e) => NodeMenus.ShowForm(() => new Tasks.BackupDialog(Server, Database)));
+            tasks.DropDownItems.Add("Restore...", null, (s, e) => NodeMenus.ShowForm(() => new Tasks.RestoreDialog(Server, Database)));
+            items.Add(tasks);
             var reports = new ToolStripMenuItem("Reports");
             reports.DropDownItems.Add("Sequence Usage (all schemas)", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.SequenceUsage, execute: true)));
             reports.DropDownItems.Add("Table Size and Vacuum Status", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.TableVacuum, execute: true)));
@@ -258,8 +277,12 @@ namespace SsmsPgExplorer.ObjectExplorer
                     (await TypesAsync(Server, Database, Schema, domains, c).ConfigureAwait(false))
                         .Select(t => (PgNode)new PgLeafNode(Server, Database, $"{Schema}.{t.Name} ({t.Detail})", Icons.Type,
                             $"{PgCatalog.QuoteIdent(Schema)}.{PgCatalog.QuoteIdent(t.Name)}",
-                            menu: items => items.Add(NodeMenus.ScriptAs(domains ? "Script Domain as" : "Script Type as", Server, Database,
-                                k => ObjectScripter.TypeAsync(Server, Database, t.Oid, k, CancellationToken.None))))));
+                            menu: items =>
+                            {
+                                items.Add(NodeMenus.ScriptAs(domains ? "Script Domain as" : "Script Type as", Server, Database,
+                                    k => ObjectScripter.TypeAsync(Server, Database, t.Oid, k, CancellationToken.None)));
+                                items.Add("View Dependencies", null, (s, e) => NodeMenus.ShowDependencies(Server, Database, "pg_type", t.Oid, $"{Schema}.{t.Name}"));
+                            })));
 
             tables = Rel("Tables", "rpf", items =>
                 items.Add("New Table...", null, (s, e) => NodeMenus.ShowDialog(() => new NewTableDialog(Server, Database, Schema), () => tables.RefreshNode())));
@@ -285,6 +308,8 @@ namespace SsmsPgExplorer.ObjectExplorer
             items.Add("New Query", null, (s, e) => Run(() =>
                 QueryWindow.OpenAsync(Server, Database, $"SET search_path TO {QuoteIdent(Schema)}, public;\r\n\r\n")));
             items.Add("New Table...", null, (s, e) => NodeMenus.ShowDialog(() => new NewTableDialog(Server, Database, Schema)));
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new SchemaPropertiesDialog(Server, Database, Schema), () => (Parent as PgNode)?.RefreshNode()));
         }
     }
 
@@ -351,6 +376,8 @@ namespace SsmsPgExplorer.ObjectExplorer
                                 if (RelKind == "r")
                                     items.Add("Cluster Table on This Index To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
                                         $"-- CLUSTER rewrites the table under an ACCESS EXCLUSIVE lock (reads and writes block). PostgreSQL does not keep the order for new rows.\r\nCLUSTER {QualifiedName} USING {QuoteIdent(ix.Name)};")));
+                                items.Add(new ToolStripSeparator());
+                                items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new IndexPropertiesDialog(Server, Database, ix.Oid), () => indexes?.RefreshNode()));
                             })),
                     items =>
                     {
@@ -360,11 +387,20 @@ namespace SsmsPgExplorer.ObjectExplorer
                 list.Add(indexes);
             }
             if (IsTable || RelKind == "v")
-                list.Add(new PgFolderNode(Server, Database, "Triggers", Icons.Folder, async c =>
+            {
+                PgFolderNode triggers = null;
+                triggers = new PgFolderNode(Server, Database, "Triggers", Icons.Folder, async c =>
                     (await TriggersAsync(Server, Database, Oid, c).ConfigureAwait(false))
                         .Select(t => (PgNode)new PgLeafNode(Server, Database, $"{t.Name} ({t.Detail})", Icons.Trigger, t.Name, tooltip: t.Kind,
-                            menu: items => items.Add(NodeMenus.ScriptAs("Script Trigger as", Server, Database,
-                                k => ObjectScripter.TriggerAsync(Server, Database, t.Oid, k, CancellationToken.None)))))));
+                            menu: items =>
+                            {
+                                items.Add(NodeMenus.ScriptAs("Script Trigger as", Server, Database,
+                                    k => ObjectScripter.TriggerAsync(Server, Database, t.Oid, k, CancellationToken.None)));
+                                items.Add(new ToolStripSeparator());
+                                items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new TriggerPropertiesDialog(Server, Database, t.Oid), () => triggers?.RefreshNode()));
+                            })));
+                list.Add(triggers);
+            }
             if (RelKind == "p")
                 list.Add(new PgFolderNode(Server, Database, "Partitions", Icons.Folder, async c =>
                     (await PartitionsAsync(Server, Database, Oid, c).ConfigureAwait(false))
@@ -401,6 +437,7 @@ namespace SsmsPgExplorer.ObjectExplorer
                 items.Add("Select current value", null, (s, e) => Run(() =>
                     QueryWindow.OpenAsync(Server, Database, $"SELECT last_value, is_called FROM {QualifiedName};", execute: true)));
                 items.Add(NodeMenus.ScriptAs("Script Sequence as", Server, Database, k => ObjectScripter.SequenceAsync(Server, Database, Oid, k, CancellationToken.None)));
+                items.Add("View Dependencies", null, (s, e) => NodeMenus.ShowDependencies(Server, Database, "pg_class", Oid, $"{Schema}.{Relation}"));
                 items.Add(new ToolStripSeparator());
                 items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new SequencePropertiesDialog(Server, Database, Oid)));
                 return;
@@ -408,10 +445,18 @@ namespace SsmsPgExplorer.ObjectExplorer
 
             items.Add("Select Top 1000 Rows", null, (s, e) => Run(() =>
                 QueryWindow.OpenAsync(Server, Database, $"SELECT *\r\nFROM {QualifiedName}\r\nLIMIT 1000;", execute: true)));
+            if (RelKind == "r" || RelKind == "p")
+                items.Add("Edit Top 200 Rows", null, (s, e) => Run(() => EditData.EditDataWindow.OpenAsync(Server, Database, Oid, $"{Schema}.{Relation}")));
             items.Add("Count Rows (exact)", null, (s, e) => Run(() =>
                 QueryWindow.OpenAsync(Server, Database, $"SELECT count(*) FROM {QualifiedName};", execute: true)));
             items.Add("Size / Stats", null, (s, e) => Run(() =>
                 QueryWindow.OpenAsync(Server, Database, StatsSql(), execute: true)));
+            items.Add(new ToolStripSeparator());
+            if (RelKind == "r" || RelKind == "p")
+                items.Add("Import Data...", null, (s, e) => NodeMenus.ShowForm(() => new Data.ImportDataDialog(Server, Database, Oid, QualifiedName)));
+            items.Add("Export Data...", null, (s, e) => NodeMenus.ShowForm(() => new Data.ExportDataDialog(Server, Database, QualifiedName, $"{Schema}.{Relation}")));
+            items.Add("View Dependencies", null, (s, e) => NodeMenus.ShowDependencies(Server, Database, "pg_class", Oid, $"{Schema}.{Relation}"));
+            items.Add(new ToolStripSeparator());
 
             if (IsView)
             {
@@ -422,6 +467,8 @@ namespace SsmsPgExplorer.ObjectExplorer
                 if (RelKind == "m")
                     items.Add("Refresh Materialized View To New Query Window", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database,
                         $"-- CONCURRENTLY needs a unique index on the view and keeps it readable during the refresh.\r\nREFRESH MATERIALIZED VIEW CONCURRENTLY {QualifiedName};")));
+                items.Add(new ToolStripSeparator());
+                items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new ViewPropertiesDialog(Server, Database, Oid, RelKind == "m"), () => (Parent as PgNode)?.RefreshNode()));
                 return;
             }
 
@@ -518,6 +565,8 @@ WHERE c.oid = {Oid};";
 
         private PgFunctionNode(SerializationInfo info, StreamingContext context) : base(info, context) { }
 
+        internal long Oid => _oid;
+
         protected override bool CanHaveChildren => false;
         protected override Icon NodeIcon => Icons.Function;
         protected override string CopyText => $"{QuoteIdent(_schema)}.{_signature}";
@@ -534,6 +583,9 @@ WHERE c.oid = {Oid};";
                     : await FunctionDefinitionAsync(Server, Database, _oid, CancellationToken.None).ConfigureAwait(false);
                 return (k == ScriptKind.DropAndCreate ? drop + "\r\n" : "") + def + (def.TrimEnd().EndsWith(";") ? "" : ";");
             }));
+            items.Add("View Dependencies", null, (s, e) => NodeMenus.ShowDependencies(Server, Database, "pg_proc", _oid, $"{_schema}.{_signature}"));
+            items.Add(new ToolStripSeparator());
+            items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new FunctionPropertiesDialog(Server, Database, _oid), () => (Parent as PgNode)?.RefreshNode()));
         }
     }
 
