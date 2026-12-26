@@ -8,6 +8,8 @@ An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSM
 
 ## Features
 
+For a walk through every feature with screenshots, see the [feature tour](docs/FEATURES.md).
+
 | SSMS feature | PostgreSQL Explorer |
 |---|---|
 | **Registered Servers** | **Tools / View > PostgreSQL Registered Servers**: PostgreSQL > Local Server Groups > nested groups > servers. New / Edit / Duplicate / Delete, **Move To** (right-click) or **drag & drop** servers and groups between groups, Rename / Delete Group, Test Connection, Export (JSON, never includes passwords). |
