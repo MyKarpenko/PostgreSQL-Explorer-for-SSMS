@@ -122,6 +122,33 @@ namespace SsmsPgExplorer.ObjectExplorer
             using (var b = new SolidBrush(Color.FromArgb(70, 120, 180))) g.FillRectangle(b, 2, 3, 12, 11);
             using (var p = new Pen(Color.White, 1)) { g.DrawLine(p, 4, 7, 12, 7); g.DrawLine(p, 4, 10, 10, 10); }
         });
+        public static Icon Replication => Get("replication", g =>
+        {
+            using (var b = new SolidBrush(PgBlue)) { g.FillEllipse(b, 1, 5, 6, 6); g.FillEllipse(b, 9, 5, 6, 6); }
+            using (var p = new Pen(Color.FromArgb(46, 160, 67), 2)) { g.DrawArc(p, 3, 1, 10, 8, 200, 140); g.DrawArc(p, 3, 7, 10, 8, 20, 140); }
+        });
+        public static Icon Slot => Get("slot", g =>
+        {
+            using (var p = new Pen(Color.FromArgb(70, 140, 170), 2)) g.DrawRectangle(p, 2, 4, 12, 8);
+            using (var b = new SolidBrush(Color.FromArgb(70, 140, 170))) g.FillRectangle(b, 5, 7, 6, 2);
+        });
+        public static Icon Publication => Get("publication", g =>
+        {
+            Cylinder(g, Color.FromArgb(214, 160, 40));
+            using (var b = new SolidBrush(Color.FromArgb(46, 160, 67))) g.FillPolygon(b, new[] { new Point(9, 6), new Point(16, 10), new Point(9, 14) });
+        });
+        public static Icon Subscription => Get("subscription", g =>
+        {
+            Cylinder(g, Color.FromArgb(214, 160, 40));
+            using (var b = new SolidBrush(PgBlue)) g.FillPolygon(b, new[] { new Point(16, 6), new Point(9, 10), new Point(16, 14) });
+        });
+        public static Icon Log => Get("log", g =>
+        {
+            using (var b = new SolidBrush(Color.FromArgb(235, 235, 235))) g.FillRectangle(b, 3, 1, 10, 14);
+            using (var p = new Pen(Color.FromArgb(120, 120, 120))) g.DrawRectangle(p, 3, 1, 10, 14);
+            using (var p = new Pen(Color.FromArgb(207, 34, 46))) g.DrawLine(p, 5, 5, 11, 5);
+            using (var p = new Pen(Color.FromArgb(90, 90, 90))) { g.DrawLine(p, 5, 8, 11, 8); g.DrawLine(p, 5, 11, 9, 11); }
+        });
         public static Icon Message => Get("message", g =>
         {
             using (var b = new SolidBrush(Color.Gray)) g.FillEllipse(b, 5, 5, 6, 6);

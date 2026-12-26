@@ -15,18 +15,18 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 
 ## Smaller additions
 
-- **Server log viewer**: `pg_read_file` / `pg_ls_logdir` on self-hosted servers; `aws rds download-db-log-file-portion` on RDS / Aurora through the user's CLI profile.
-- **Publications and subscriptions** (logical replication) in Object Explorer, with lag from `pg_stat_subscription` / `pg_replication_slots`.
 - **Plans in multi-server windows** and **plan comparison** (from the CLAUDE.md ideas list).
 - **Bulk registration from Secrets Manager** (from the CLAUDE.md ideas list).
 - **`.editorconfig` support** for Format SQL (from the CLAUDE.md ideas list).
 
 ## Done
 
-- **Unreleased**: Locks tab in Activity Monitor, Extension Properties (#8), Generate Scripts for a database or schema (through `pg_dump`, so dependency order comes from PostgreSQL), per-server Query History. Fixes: Cancel / Kill in Activity Monitor, Locks and Top Queries no longer jump to the first row after an auto refresh; Restore no longer prints `set_config` / `setval` result grids.
+- **Unreleased**: Server Log viewer (self-hosted through `pg_ls_logdir` / `pg_read_binary_file`; RDS / Aurora through the AWS CLI, not yet tested on a real instance). Logical replication in Object Explorer: replication slots, publications, subscriptions, Replication Status, and Script as for all three. Labels that wrap no longer cut off text (Locks, Resource Waits, Top Queries, Query History, dialogs).
+
+- **0.9.1**: Query History reuses one window per server; Edit Top 200 Rows returns rows in key order (it sorted by the `::text` alias). New [feature tour](FEATURES.md) with screenshots.
+- **0.9.0**: Locks tab in Activity Monitor, Extension Properties (#8), Generate Scripts for a database or schema (through `pg_dump`, so dependency order comes from PostgreSQL), per-server Query History. Fixes: Cancel / Kill in Activity Monitor, Locks and Top Queries no longer jump to the first row after an auto refresh; Restore no longer prints `set_config` / `setval` result grids.
 - **0.8.0**: Top Queries tab (#2), Edit Top 200 Rows (#3), Back Up / Restore (#4), Import / Export Data (#5), Search Objects (#6), View Dependencies (#7), Properties for views, functions, triggers, indexes and schemas (#8).
 
 ## Suggested order
 
 1. Query editor (#1): the biggest win, but a project of its own.
-2. Server log viewer and logical replication: small, read-only.

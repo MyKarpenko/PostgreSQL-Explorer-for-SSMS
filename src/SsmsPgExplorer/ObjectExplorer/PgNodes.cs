@@ -26,8 +26,10 @@ namespace SsmsPgExplorer.ObjectExplorer
     //             Trigger Functions / Aggregates / Sequences / Types / Domains
     //               table
     //                 Columns / Keys / Constraints / Indexes / Triggers / Partitions
+    //         Publications / Subscriptions
     //     Security
     //       Users (login roles) / Roles (group roles) / System Roles
+    //     Replication (Replication Slots, Replication Status) / Management (Server Log) / PostgreSQL Agent
 
     internal static class NodeMenus
     {
@@ -129,6 +131,8 @@ namespace SsmsPgExplorer.ObjectExplorer
                     RoleFolder("Roles", login: false, system: false),
                     RoleFolder("System Roles", login: false, system: true),
                 })),
+                ReplicationNodes.ServerReplication(Server),
+                ReplicationNodes.Management(Server),
                 new PgAgentNode(Server),
             };
         }
@@ -157,6 +161,7 @@ namespace SsmsPgExplorer.ObjectExplorer
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Server.Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Server.Database)));
             items.Add("Query History", null, (s, e) => Run(() => HistoryWindow.OpenAsync(Server, Server.Database)));
+            items.Add("View Server Log", null, (s, e) => Run(() => Logs.ServerLogWindow.OpenAsync(Server)));
             items.Add(new ToolStripSeparator());
             items.Add("New Database...", null, (s, e) => NodeMenus.ShowDialog(() => new DatabaseDialog(Server, null), () => _databases?.RefreshNode()));
             items.Add("New User...", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login: true)));
@@ -230,6 +235,8 @@ namespace SsmsPgExplorer.ObjectExplorer
                 new PgFolderNode(Server, Database, "System Schemas", Icons.Folder, async c =>
                     (await SchemasAsync(Server, Database, true, c).ConfigureAwait(false)).Select(s => (PgNode)new PgSchemaNode(Server, Database, s))),
                 extensions,
+                ReplicationNodes.Publications(Server, Database),
+                ReplicationNodes.Subscriptions(Server, Database),
             });
         }
 

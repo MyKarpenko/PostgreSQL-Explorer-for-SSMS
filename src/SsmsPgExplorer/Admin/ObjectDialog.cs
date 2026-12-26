@@ -20,7 +20,7 @@ namespace SsmsPgExplorer.Admin
     {
         private readonly ListBox _pages = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None };
         private readonly Panel _host = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8) };
-        private readonly Label _pageTitle = new Label { Dock = DockStyle.Top, Height = 26, Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
+        private readonly UI.FitLabel _pageTitle = new UI.FitLabel { Dock = DockStyle.Top, Height = 26, Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
         private readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Text = "Loading..." };
         private readonly Button _ok = new Button { Text = "OK", AutoSize = true, MinimumSize = new Size(80, 0) };
         private readonly Button _cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.Cancel };
@@ -57,7 +57,7 @@ namespace SsmsPgExplorer.Admin
 
             var left = new Panel { Dock = DockStyle.Left, Width = (int)(190 * s), Padding = new Padding(6) };
             left.Controls.Add(_pages);
-            left.Controls.Add(new Label { Text = "Select a page", Dock = DockStyle.Top, Height = 22, Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold) });
+            left.Controls.Add(new UI.FitLabel { Text = "Select a page", Dock = DockStyle.Top, Height = 22, Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold) });
             var info = new Label
             {
                 Dock = DockStyle.Bottom, Height = (int)(70 * s), ForeColor = SystemColors.GrayText,

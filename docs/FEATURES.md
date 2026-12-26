@@ -2,7 +2,7 @@
 
 A walk through everything PostgreSQL Explorer adds to SSMS 22, with screenshots from a real SSMS session.
 
-The demo uses two throwaway Docker servers: PostgreSQL 16 (with pg_cron and pg_stat_statements) and PostgreSQL 17. Each has a small `bookstore` database with schemas `store` and `audit`, tables, a view, a materialized view, functions, a procedure, triggers, an enum, a domain, a few roles, and some extensions. pgbench and a deliberate lock chain run in the background so Activity Monitor has something to show.
+Most of the demo uses two throwaway Docker servers: PostgreSQL 16 (with pg_cron and pg_stat_statements) and PostgreSQL 17. Each has a small `bookstore` database with schemas `store` and `audit`, tables, a view, a materialized view, functions, a procedure, triggers, an enum, a domain, a few roles, and some extensions. pgbench and a deliberate lock chain run in the background so Activity Monitor has something to show.
 
 - [Registered Servers](#registered-servers)
 - [Object Explorer](#object-explorer)
@@ -25,6 +25,8 @@ The demo uses two throwaway Docker servers: PostgreSQL 16 (with pg_cron and pg_s
 - [View Dependencies](#view-dependencies)
 - [Import and Export Data](#import-and-export-data)
 - [Activity Monitor](#activity-monitor)
+- [Logical replication](#logical-replication)
+- [Server Log](#server-log)
 - [Read-only by default](#read-only-by-default)
 - [Authentication](#authentication)
 - [Theme](#theme)
@@ -329,6 +331,32 @@ The **Top Queries** tab comes from `pg_stat_statements`.
 Right-click a session to **Cancel Query** (`pg_cancel_backend`), **Kill Session** (`pg_terminate_backend`), copy its query or open it in a new window, or show the sessions blocking it.
 
 <img src="screenshots/tour/44-activity-session-menu.png" alt="Session context menu: Cancel Query, Kill Session" width="420">
+
+## Logical replication
+
+The replication screenshots use a second pair of containers: a PostgreSQL 17 publisher and a PostgreSQL 16 subscriber with a `shop` database.
+
+Each server gets a **Replication** folder. **Replication Slots** lists every slot with its type, plugin, whether it is active, and how much WAL it holds back; an inactive slot that keeps WAL is what fills disks. Each database gets **Publications** and **Subscriptions**. A publication lists its tables with their column lists and row filters, or the schemas of a `TABLES IN SCHEMA` publication.
+
+<img src="screenshots/tour/45-replication-tree.png" alt="Object Explorer with Publications, Replication Slots and Replication Status" width="480">
+
+Right-click a publication > **Script Publication as** for CREATE / DROP / DROP And CREATE. The script comes from the catalog, with the column lists, row filters (`pg_get_expr`), `publish` options, owner and comment.
+
+![Generated CREATE PUBLICATION script](screenshots/tour/46-publication-script.png)
+
+A subscription shows whether it is enabled, how many tables are ready and when the last message arrived; its tables show their sync state. The menu has **Enable / Disable To New Query Window**, **Refresh Publication To New Query Window** and **Script Subscription as**. The script reuses the existing slot (`create_slot = false, copy_data = false`), so recreating a subscription doesn't copy the data again, and the password in the connection string is shown as `***`.
+
+Double-click **Replication Status** for one query that shows the server's role, connected standbys and subscribers with their lag, slots with retained WAL, subscriptions and the WAL receiver.
+
+![Replication Status results](screenshots/tour/47-replication-status.png)
+
+## Server Log
+
+Server > **Management > Server Log**, or *View Server Log* on the server menu. The left pane lists the log files and marks the current one. The right pane shows the last 1,000 / 5,000 / 10,000 lines, or the whole file, with errors in red and warnings in orange. **Errors and warnings only** keeps their DETAIL, HINT and STATEMENT lines. There is also a text filter, auto refresh every 5 seconds, Save As, and the selected line's whole entry below the grid.
+
+On a self-hosted server it uses `pg_ls_logdir()` and `pg_read_binary_file()`, so it needs `logging_collector = on` and `pg_monitor` plus `pg_read_server_files` (or superuser). On Amazon RDS / Aurora it reads the logs through your AWS CLI profile instead.
+
+![Server Log with errors and warnings only](screenshots/tour/48-server-log.png)
 
 ## Read-only by default
 

@@ -101,7 +101,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect, RowHeadersVisible = false, BorderStyle = BorderStyle.None, AutoGenerateColumns = true,
         };
-        private readonly Label _waitsNote = new Label { Dock = DockStyle.Top, Height = 38, Padding = new Padding(4, 4, 4, 0) };
+        private readonly UI.FitLabel _waitsNote = new UI.FitLabel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(4, 4, 4, 0) };
         private readonly Dictionary<string, long> _waitCounts = new Dictionary<string, long>();
         private readonly Dictionary<string, long> _waitBaseline = new Dictionary<string, long>();
         private Dictionary<string, long> _waitNow = new Dictionary<string, long>();

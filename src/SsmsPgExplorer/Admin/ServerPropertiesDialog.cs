@@ -242,7 +242,7 @@ FROM pg_database WHERE datallowconn ORDER BY age(datfrozenxid) DESC", Cancellati
                     CancellationToken.None);
 
                 var w = workers[0];
-                var summary = new Label { Dock = DockStyle.Top, Height = 24, Text = $"Autovacuum: {w["enabled"]}, workers busy {w["busy"]} of {w["max"]}.   Running vacuums: {running.Count}." };
+                var summary = new UI.FitLabel { Dock = DockStyle.Top, Height = 24, Text = $"Autovacuum: {w["enabled"]}, workers busy {w["busy"]} of {w["max"]}.   Running vacuums: {running.Count}." };
                 var g1 = GridFactory.Report(new[] { "PID", "Database", "Relation", "Phase", "Heap scanned", "Index passes", "Running for", "By", "Wraparound" },
                     running.Select(r => new[] { r["pid"], r["datname"], r["relation"], r["phase"], r["scanned"], r["index_passes"], r["running_for"], r["by_whom"], r["wraparound"] }));
                 var g2 = GridFactory.Report(new[] { "Database", "XID age", "To forced vacuum", "To wraparound", "MXID age" },

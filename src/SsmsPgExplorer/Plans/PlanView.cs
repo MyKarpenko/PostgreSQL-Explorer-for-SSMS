@@ -20,7 +20,7 @@ namespace SsmsPgExplorer.Plans
         private readonly TabControl _views = new TabControl { Dock = DockStyle.Fill, Alignment = TabAlignment.Top };
         private readonly PlanGraph _graph = new PlanGraph { Dock = DockStyle.Fill };
         private readonly ListView _props = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable, ShowItemToolTips = true };
-        private readonly Label _propsTitle = new Label { Dock = DockStyle.Top, Height = 22, Padding = new Padding(4, 4, 4, 0), Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold), Text = "Properties" };
+        private readonly UI.FitLabel _propsTitle = new UI.FitLabel { Dock = DockStyle.Top, Height = 22, Padding = new Padding(4, 4, 4, 0), Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold), Text = "Properties" };
         private readonly TextBox _text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
         private readonly TextBox _json = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
         private List<StatementPlan> _plans = new List<StatementPlan>();

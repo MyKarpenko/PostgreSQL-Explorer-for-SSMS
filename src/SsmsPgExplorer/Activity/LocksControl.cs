@@ -31,7 +31,7 @@ namespace SsmsPgExplorer.Activity
         private readonly ToolStripButton _thisDb = new ToolStripButton("This database only") { CheckOnClick = true };
         private readonly ToolStripButton _allTypes = new ToolStripButton("Own-transaction locks") { CheckOnClick = true, ToolTipText = "Also show the virtualxid / transactionid lock every transaction holds on itself" };
         private readonly ToolStripTextBox _filter = new ToolStripTextBox { Width = 160, ToolTipText = "Filter by object, mode, user, database, application or query" };
-        private readonly Label _note = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(4, 4, 4, 0) };
+        private readonly UI.FitLabel _note = new UI.FitLabel { Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(4, 4, 4, 0) };
         private readonly DataGridView _grid = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,

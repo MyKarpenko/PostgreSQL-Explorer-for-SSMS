@@ -95,6 +95,16 @@
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Query\QueryRunner.cs" />
+    <Compile Include="Logs\LogSource.cs" />
+    <Compile Include="Logs\ServerLogControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Logs\ServerLogWindow.cs" />
+    <Compile Include="ObjectExplorer\ReplicationNodes.cs" />
+    <Compile Include="Replication\ReplicationCatalog.cs" />
+    <Compile Include="UI\FitLabel.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Query\SqlSplitter.cs" />
     <Compile Include="Query\SqlFormatter.cs" />
     <Compile Include="Query\SqlEditorBox.cs" />

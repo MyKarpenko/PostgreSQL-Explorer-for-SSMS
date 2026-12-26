@@ -30,11 +30,13 @@ There is no unit-test project (compiling needs SSMS, so there is no CI either). 
 
 ```powershell
 .\tests\ScriptRoundTrip.ps1              # postgres:16; -Image postgres:18 for another version, -Keep to leave the container up
+.\tests\ReplicationRoundTrip.ps1         # publisher postgres:17 + subscriber postgres:16; -PublisherImage / -SubscriberImage, -Keep
 ```
 
 - `ScriptRoundTrip.ps1`: Script Table as CREATE on `sales."Orders"` / `sales."OrderItems"` (mixed case, spaces, an embedded `"`, a reserved word, `qty` vs `"Qty"`, mixed-case constraint / index names, comments with quotes), replayed in an empty database. Fails if the replay errors, if the copy's catalog differs (schema, exact names, columns, defaults, identity, constraints, indexes, comments), or if scripting the copy doesn't reproduce the same SQL. Planting an unquoted mixed-case name or dropping the schema from `TableScripter` makes it fail.
 - `CopyRoundTrip.ps1`: Export / Import Data engines. Awkward values (NULL vs `''`, quotes, delimiters, CR/LF, backslashes, `\.`, leading spaces, Unicode) exported, re-imported with columns mapped out of order, compared row by row; a bad row must roll the whole import back; TRUNCATE + TSV.
 - `GenerateScriptsRoundTrip.ps1`: Generate Scripts. The local `pg_dump` through `PgTools.CaptureAsync`, cleaned by `ForQueryWindow`, replayed with `QueryRunner` into empty databases (schema only; with `--clean` twice; schema + data as INSERTs; one schema). Compares a second dump of source and copy, row counts and data; also checks `QueryHistory.Redact`. Against postgres:16 it proves the `transaction_timeout` filter (needs PG17+ tools).
+- `ReplicationRoundTrip.ps1`: Script Publication / Subscription / Slot as. Two containers on a private network. Publications (quoted names, a column list, a row filter, TABLES IN SCHEMA, `publish_via_partition_root`, a partial `publish` list, comments, an empty one) are scripted, dropped, replayed; the catalog must match and re-scripting must give the same SQL. Subscriptions are scripted (the password must come out as `***`), detached from their slot and dropped, replayed on the same slot; options and comments must match, rows inserted afterwards must arrive without a second copy, and the row filter / column list must still apply. An inactive slot is scripted as DROP And CREATE and replayed.
 - `EditDataRoundTrip.ps1`: Edit Top 200 Rows. Key / read-only column detection, save of updates + inserts + deletes, a row changed behind the grid must roll everything back, and Script Changes must equal what Save runs (including a value containing `$1::`).
 
 ## Layout

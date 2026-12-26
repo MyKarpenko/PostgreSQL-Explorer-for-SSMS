@@ -61,7 +61,7 @@ FROM cron.job_run_details d WHERE d.jobid = @id ORDER BY d.runid DESC LIMIT 100"
         private readonly ToolStripTextBox _filter = new ToolStripTextBox { Width = 160, ToolTipText = "Filter by name, command, database or run-as role" };
         private readonly DataGridView _jobs = NewGrid();
         private readonly DataGridView _runs = NewGrid();
-        private readonly Label _runsTitle = new Label { Dock = DockStyle.Top, Height = 22, Padding = new Padding(4, 4, 0, 0) };
+        private readonly UI.FitLabel _runsTitle = new UI.FitLabel { Dock = DockStyle.Top, Height = 22, Padding = new Padding(4, 4, 0, 0) };
         private readonly StatusStrip _status = new StatusStrip { SizingGrip = false };
         private readonly ToolStripStatusLabel _state = new ToolStripStatusLabel("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer();

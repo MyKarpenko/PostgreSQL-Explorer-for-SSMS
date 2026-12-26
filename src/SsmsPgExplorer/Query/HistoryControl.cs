@@ -26,7 +26,7 @@ namespace SsmsPgExplorer.Query
         private readonly ToolStripButton _failed = new ToolStripButton("Failed only") { CheckOnClick = true };
         private readonly ToolStripButton _open = new ToolStripButton("Open in New Query Window") { ToolTipText = "Open the selected query (double-click / Enter)" };
         private readonly ToolStripButton _clear = new ToolStripButton("Clear History...") { ToolTipText = "Delete this server's history file" };
-        private readonly Label _note = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(4, 4, 4, 0) };
+        private readonly UI.FitLabel _note = new UI.FitLabel { Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(4, 4, 4, 0) };
         private readonly DataGridView _grid = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,

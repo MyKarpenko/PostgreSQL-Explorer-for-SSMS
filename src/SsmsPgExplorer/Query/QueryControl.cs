@@ -733,7 +733,7 @@ namespace SsmsPgExplorer.Query
                 {
                     _results.Controls.Add(new Splitter { Dock = DockStyle.Top, Height = 4 });
                     if (_multi || tables[i].TableName.Contains(" - ")) // label grids when it isn't obvious which is which
-                        _results.Controls.Add(new Label { Text = tables[i].TableName, Dock = DockStyle.Top, Height = 18, ForeColor = Theme.GrayText, BackColor = Theme.Background });
+                        _results.Controls.Add(new UI.FitLabel { Text = tables[i].TableName, Dock = DockStyle.Top, Height = 18, ForeColor = Theme.GrayText, BackColor = Theme.Background });
                 }
             }
 

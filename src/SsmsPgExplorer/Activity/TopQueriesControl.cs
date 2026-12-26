@@ -33,7 +33,7 @@ namespace SsmsPgExplorer.Activity
         private readonly ToolStripButton _clearBaseline = new ToolStripButton("Since Stats Reset") { ToolTipText = "Show cumulative totals since pg_stat_statements was last reset", Enabled = false };
         private readonly ToolStripButton _reset = new ToolStripButton("Reset Statistics...") { ToolTipText = "SELECT pg_stat_statements_reset() (server-wide, confirmed)" };
         private readonly ToolStripTextBox _filter = new ToolStripTextBox { Width = 160, ToolTipText = "Filter by query text, user or database" };
-        private readonly Label _note = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 38, Padding = new Padding(4, 4, 4, 0) };
+        private readonly UI.FitLabel _note = new UI.FitLabel { Dock = DockStyle.Top, AutoSize = false, Height = 38, Padding = new Padding(4, 4, 4, 0) };
         private readonly LinkLabel _hint = new LinkLabel { Dock = DockStyle.Top, AutoSize = false, Height = 0, Padding = new Padding(4, 0, 4, 4), Visible = false };
         private readonly DataGridView _grid = new DataGridView
         {
@@ -235,11 +235,13 @@ LEFT JOIN pg_database d ON d.oid = s.dbid", CancellationToken.None).ConfigureAwa
         private void ShowHint(string missing)
         {
             _hint.Visible = missing != null;
-            _hint.Height = missing == null ? 0 : 44;
-            if (missing == null) return;
+            if (missing == null) { _hint.Height = 0; return; }
             const string link = "Open CREATE EXTENSION script";
             _hint.Text = missing + "  " + link;
             _hint.LinkArea = new LinkArea(_hint.Text.Length - link.Length, link.Length);
+            // Height from the wrapped text: a fixed height clips it at display scaling above 100%.
+            var width = Math.Max(100, (_hint.Parent?.ClientSize.Width ?? 600) - _hint.Padding.Horizontal);
+            _hint.Height = TextRenderer.MeasureText(_hint.Text, _hint.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height + _hint.Padding.Vertical + 4;
         }
 
         private void OpenCreateScript()

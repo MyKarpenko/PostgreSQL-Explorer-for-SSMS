@@ -48,8 +48,8 @@ namespace SsmsPgExplorer.Admin
             var p = new Panel { Dock = DockStyle.Fill };
             body.Dock = DockStyle.Fill;
             p.Controls.Add(body);
-            if (note != null) p.Controls.Add(new Label { Text = note, Dock = DockStyle.Top, AutoSize = false, Height = 34, ForeColor = SystemColors.GrayText });
-            if (title != null) p.Controls.Add(new Label { Text = title, Dock = DockStyle.Top, Height = 22, Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold), TextAlign = ContentAlignment.BottomLeft });
+            if (note != null) p.Controls.Add(new UI.FitLabel { Text = note, Dock = DockStyle.Top, AutoSize = false, Height = 34, ForeColor = SystemColors.GrayText });
+            if (title != null) p.Controls.Add(new UI.FitLabel { Text = title, Dock = DockStyle.Top, Height = 22, Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold), TextAlign = ContentAlignment.BottomLeft });
             return p;
         }
 

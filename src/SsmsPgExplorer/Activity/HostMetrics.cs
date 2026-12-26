@@ -304,32 +304,40 @@ SELECT (SELECT row_to_json(c)::text FROM pg_sys_cpu_usage_info() c LIMIT 1) AS c
 
         public override TimeSpan MinInterval => TimeSpan.FromSeconds(_monitoring > 0 ? Math.Max(5, _monitoring) : 60);
 
-        public static async Task<AwsRdsMetrics> CreateAsync(ServerRegistration reg, NpgsqlConnection conn, bool aurora, CancellationToken ct)
+        /// <summary>The DB instance behind the registration's host (instance, cluster or reader endpoint) and its region.</summary>
+        internal static async Task<(string Region, string Instance)> ResolveInstanceAsync(ServerRegistration reg, NpgsqlConnection conn, bool aurora, string what, CancellationToken ct)
         {
-            var m = new AwsRdsMetrics { _reg = reg, _aurora = aurora };
+            string instance = null;
             var match = RdsHost.Match((reg.Host ?? "").Trim());
-            m._region = match.Success ? match.Groups["region"].Value : reg.AwsRegion;
+            var region = match.Success ? match.Groups["region"].Value : reg.AwsRegion;
             if (aurora)
-                try { m._instance = (await Admin.Db.QueryAsync(conn, "SELECT aurora_db_instance_identifier() AS i", ct))[0]["i"]; } catch { }
-            if (m._instance == null && match.Success)
+                try { instance = (await Admin.Db.QueryAsync(conn, "SELECT aurora_db_instance_identifier() AS i", ct))[0]["i"]; } catch { }
+            if (instance == null && match.Success)
             {
                 var kind = match.Groups["kind"].Value;
-                if (kind.StartsWith("proxy-", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("connected through RDS Proxy; register the instance endpoint to see its metrics.");
+                if (kind.StartsWith("proxy-", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException($"connected through RDS Proxy; register the instance endpoint to see its {what}.");
                 if (kind.StartsWith("cluster-", StringComparison.OrdinalIgnoreCase))
                 {
-                    var json = await AwsCli.CallAsync(new[] { "rds", "describe-db-clusters", "--db-cluster-identifier", match.Groups["id"].Value, "--output", "json" }, reg.AwsProfile, m._region, ct).ConfigureAwait(false);
+                    var json = await AwsCli.CallAsync(new[] { "rds", "describe-db-clusters", "--db-cluster-identifier", match.Groups["id"].Value, "--output", "json" }, reg.AwsProfile, region, ct).ConfigureAwait(false);
                     using (var j = JsonDocument.Parse(json))
                     {
                         var members = j.RootElement.GetProperty("DBClusters")[0].GetProperty("DBClusterMembers").EnumerateArray().ToList();
                         var wantWriter = !kind.StartsWith("cluster-ro-", StringComparison.OrdinalIgnoreCase);
                         var pick = members.FirstOrDefault(x => x.GetProperty("IsClusterWriter").GetBoolean() == wantWriter);
                         if (pick.ValueKind != JsonValueKind.Object) pick = members.First();
-                        m._instance = pick.GetProperty("DBInstanceIdentifier").GetString();
+                        instance = pick.GetProperty("DBInstanceIdentifier").GetString();
                     }
                 }
-                else m._instance = match.Groups["id"].Value;
+                else instance = match.Groups["id"].Value;
             }
-            if (m._instance == null) throw new InvalidOperationException("can't tell the DB instance identifier from a custom host name; register the RDS endpoint.");
+            if (instance == null) throw new InvalidOperationException("can't tell the DB instance identifier from a custom host name; register the RDS endpoint.");
+            return (region, instance);
+        }
+
+        public static async Task<AwsRdsMetrics> CreateAsync(ServerRegistration reg, NpgsqlConnection conn, bool aurora, CancellationToken ct)
+        {
+            var m = new AwsRdsMetrics { _reg = reg, _aurora = aurora };
+            (m._region, m._instance) = await ResolveInstanceAsync(reg, conn, aurora, "metrics", ct).ConfigureAwait(false);
 
             var desc = await AwsCli.CallAsync(new[] { "rds", "describe-db-instances", "--db-instance-identifier", m._instance, "--output", "json" }, reg.AwsProfile, m._region, ct).ConfigureAwait(false);
             using (var j = JsonDocument.Parse(desc))
