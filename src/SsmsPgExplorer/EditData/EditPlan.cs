@@ -54,7 +54,8 @@ ORDER BY a.attnum", ct, "oid", (uint)oid).ConfigureAwait(false);
         public string SelectSql(string where, int limit) =>
             $"SELECT {string.Join(", ", Columns.Select(c => c.Q + "::text AS " + c.Q))}\r\nFROM {QualifiedName}" +
             (string.IsNullOrWhiteSpace(where) ? "" : $"\r\nWHERE {where}") +
-            (Keys.Any() ? $"\r\nORDER BY {string.Join(", ", Keys.Select(k => k.Q))}" : "") +
+            // Qualified: a bare name would resolve to the ::text output alias and sort 1, 10, 100, 2 ...
+            (Keys.Any() ? $"\r\nORDER BY {string.Join(", ", Keys.Select(k => QualifiedName + "." + k.Q))}" : "") +
             (limit > 0 ? $"\r\nLIMIT {limit}" : "");
     }
 

@@ -20,11 +20,26 @@ namespace SsmsPgExplorer.Query
         private static int _next;
         private static readonly ConcurrentDictionary<int, Context> Pending = new ConcurrentDictionary<int, Context>();
         private static readonly ConcurrentDictionary<int, string> Titles = new ConcurrentDictionary<int, string>();
+        private static readonly ConcurrentDictionary<string, int> ByServer = new ConcurrentDictionary<string, int>();
 
         internal static async Task OpenAsync(ServerRegistration server, string database)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            // One window per server: bring an open (or closed but not destroyed) one back instead of adding another tab.
+            if (ByServer.TryGetValue(server.Id, out var existing))
+            {
+                var pane = await SsmsPgExplorerPackage.Instance.FindToolWindowAsync(typeof(Pane), existing, false, CancellationToken.None);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if ((pane?.Content as WindowsFormsHost)?.Child is HistoryControl control && !control.IsDisposed)
+                {
+                    control.Reopen(database);
+                    await UI.ToolWindowPlacement.ShowAsDocumentAsync(typeof(Pane), existing);
+                    return;
+                }
+                ByServer.TryRemove(server.Id, out _);
+            }
             var id = 8200 + Interlocked.Increment(ref _next);
+            ByServer[server.Id] = id;
             Pending[id] = new Context { Server = server, Database = database };
             Titles[id] = $"Query History - {server.DisplayName}";
             await UI.ToolWindowPlacement.ShowAsDocumentAsync(typeof(Pane), id);

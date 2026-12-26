@@ -17,7 +17,7 @@ namespace SsmsPgExplorer.Query
     internal sealed class HistoryControl : UserControl
     {
         private readonly ServerRegistration _server;
-        private readonly string _database;
+        private string _database;
 
         private readonly ToolStrip _bar = new ClickThroughToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
         private readonly ToolStripButton _refresh = new ToolStripButton("Refresh") { ToolTipText = "Reload the history (F5)" };
@@ -96,6 +96,13 @@ namespace SsmsPgExplorer.Query
             menu.Opening += (s, e) => { openItem.Enabled = copyItem.Enabled = Selected != null; Theme.ApplyMenu(menu); };
             _grid.ContextMenuStrip = menu;
             Theme.Attach(this);
+        }
+
+        /// <summary>Re-shown from another place (the window is reused per server): adopt that database and reload.</summary>
+        internal void Reopen(string database)
+        {
+            _database = database;
+            Reload();
         }
 
         private void Reload()
