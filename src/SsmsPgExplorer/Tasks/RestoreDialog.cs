@@ -137,7 +137,8 @@ namespace SsmsPgExplorer.Tasks
             if (db.Length == 0) { error = "Choose the target database."; return null; }
             if (_detectedFormat == DumpFormat.Plain)
             {
-                var p = new List<string> { "--no-psqlrc", "--set=ON_ERROR_STOP=1", "--echo-errors" };
+                // --output=NUL: query results (set_config, setval ...) aren't log material; errors and notices still go to stderr.
+                var p = new List<string> { "--no-psqlrc", "--set=ON_ERROR_STOP=1", "--echo-errors", "--output=NUL" };
                 if (_single.Checked) p.Add("--single-transaction");
                 p.Add("--file=" + path);
                 p.Add("--dbname=" + db);
@@ -174,7 +175,7 @@ namespace SsmsPgExplorer.Tasks
                 return (null, args.Select(a => a.StartsWith("--file=") ? "--file=-" : a).ToList());
             var producer = args.Where(a => !a.StartsWith("--dbname=") && a != "--single-transaction" && a != "--exit-on-error" && !a.StartsWith("--jobs=")).ToList();
             producer.Insert(producer.Count - 1, "--file=-");
-            var psql = new List<string> { "--no-psqlrc", "--quiet" };
+            var psql = new List<string> { "--no-psqlrc", "--quiet", "--output=NUL" };
             if (_exitOnError.Checked) psql.Add("--set=ON_ERROR_STOP=1");
             if (_single.Checked) psql.Add("--single-transaction");
             psql.Add("--file=-");

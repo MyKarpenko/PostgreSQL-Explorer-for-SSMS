@@ -76,6 +76,11 @@ namespace SsmsPgExplorer.Query
             Text = "Format SQL", AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(2, 1, 2, 1),
             BackColor = Color.FromArgb(90, 90, 96), ForeColor = Color.White, Tag = UI.Theme.SkipTag, Cursor = Cursors.Hand, UseVisualStyleBackColor = false,
         };
+        private readonly Button _history = new Button
+        {
+            Text = "History", AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(2, 1, 2, 1),
+            BackColor = Color.FromArgb(90, 90, 96), ForeColor = Color.White, Tag = UI.Theme.SkipTag, Cursor = Cursors.Hand, UseVisualStyleBackColor = false,
+        };
         private DateTime _chordK = DateTime.MinValue;
         private readonly TabPage _planTab = new TabPage("Execution plan");
         private readonly Plans.PlanView _planView = new Plans.PlanView { Dock = DockStyle.Fill };
@@ -111,6 +116,13 @@ namespace SsmsPgExplorer.Query
                 new ToolStripControlHost(_format), new ToolStripSeparator(),
             });
             _format.Click += (s, e) => FormatSql();
+            if (!_multi)
+            {
+                _bar.Items.AddRange(new ToolStripItem[] { new ToolStripControlHost(_history), new ToolStripSeparator() });
+                _history.FlatAppearance.BorderSize = 0;
+                _tips.SetToolTip(_history, "Query History: queries run against this server, searchable; double-click one to reopen it");
+                _history.Click += (s, e) => ThreadHelper.JoinableTaskFactory.RunAsync(() => HistoryWindow.OpenAsync(_servers[0], _database)).FileAndForget("SsmsPgExplorer/HistoryOpen");
+            }
             _tips.SetToolTip(_format, "Format SQL (Ctrl+K, Ctrl+Q) - PostgreSQL-aware: formats the selection, or the whole script");
             if (!_multi)
             {
@@ -495,6 +507,9 @@ namespace SsmsPgExplorer.Query
                 var result = _multi
                     ? QueryRunner.Combine(perServer, merge, addServer)
                     : perServer[0].Item2;
+                var took = DateTime.Now - start;
+                foreach (var (server, r) in perServer)
+                    QueryHistory.Record(server, dbFor[server] ?? server.Database, sql, r.Elapsed > TimeSpan.Zero ? r.Elapsed : took, !r.Failed, r.TotalRows);
 
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 ticker.Stop(); ticker.Dispose();

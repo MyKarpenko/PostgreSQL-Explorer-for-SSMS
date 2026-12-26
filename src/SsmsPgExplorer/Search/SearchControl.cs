@@ -83,7 +83,8 @@ namespace SsmsPgExplorer.Search
             {
                 if (e.Button != MouseButtons.Right) return;
                 var hit = _grid.HitTest(e.X, e.Y);
-                if (hit.RowIndex >= 0) _grid.Rows[hit.RowIndex].Selected = true;
+                // CurrentRow is what the menu acts on (Selected => CurrentRow): move it, not just the highlight.
+                if (hit.RowIndex >= 0) { _grid.ClearSelection(); _grid.CurrentCell = _grid.Rows[hit.RowIndex].Cells.Cast<DataGridViewCell>().First(c => c.Visible); _grid.Rows[hit.RowIndex].Selected = true; }
             };
             _grid.ContextMenuStrip = BuildMenu();
 
@@ -152,7 +153,7 @@ namespace SsmsPgExplorer.Search
 
         private static string OneLine(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", @"\s+", " ").Trim();
 
-        private DataRowView Selected => _grid.CurrentRow?.DataBoundItem as DataRowView;
+        private DataRowView Selected => (_grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0] : _grid.CurrentRow)?.DataBoundItem as DataRowView;
 
         private void Locate()
         {

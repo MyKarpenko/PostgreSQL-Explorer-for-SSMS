@@ -44,6 +44,7 @@ namespace SsmsPgExplorer.Activity
         private readonly TextBox _queryText = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = true, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
 
         private bool _loading;
+        private bool _rebinding;
         private DateTime _lastRefresh = DateTime.MinValue;
         private string _schema;          // schema pg_stat_statements lives in (null = not looked up yet)
         private string _statsDb;         // database the extension was found in
@@ -122,7 +123,8 @@ namespace SsmsPgExplorer.Activity
             {
                 if (e.Button != MouseButtons.Right) return;
                 var hit = _grid.HitTest(e.X, e.Y);
-                if (hit.RowIndex >= 0) _grid.Rows[hit.RowIndex].Selected = true;
+                // CurrentRow is what the menu acts on (Selected => CurrentRow): move it, not just the highlight.
+                if (hit.RowIndex >= 0) { _grid.ClearSelection(); _grid.CurrentCell = _grid.Rows[hit.RowIndex].Cells.Cast<DataGridViewCell>().First(c => c.Visible); _grid.Rows[hit.RowIndex].Selected = true; }
             };
             _grid.ContextMenuStrip = BuildMenu();
             Theme.Attach(this);
@@ -298,7 +300,11 @@ LEFT JOIN pg_database d ON d.oid = s.dbid", CancellationToken.None).ConfigureAwa
                     blocks > 0 ? 100.0 * r.Hit / blocks : (object)DBNull.Value, r.Read, r.Temp, r.User, r.Database, OneLine(r.Query));
             }
             var scroll = _grid.FirstDisplayedScrollingRowIndex;
-            _grid.DataSource = t;
+            // Rebinding moves the current row to the top and raises SelectionChanged: don't let that replace the remembered row.
+            _rebinding = true;
+            try { _grid.DataSource = t; }
+            finally { _rebinding = false; }
+            RestoreSelection();
             if (scroll >= 0 && scroll < _grid.RowCount) _grid.FirstDisplayedScrollingRowIndex = scroll;
 
             if (_schema == null) return;
@@ -317,13 +323,14 @@ LEFT JOIN pg_database d ON d.oid = s.dbid", CancellationToken.None).ConfigureAwa
         {
             get
             {
-                var key = (_grid.CurrentRow?.DataBoundItem as DataRowView)?["key"] as string;
+                var key = ((_grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0] : _grid.CurrentRow)?.DataBoundItem as DataRowView)?["key"] as string;
                 return key == null ? null : _rows.FirstOrDefault(r => r.Key == key);
             }
         }
 
         private void OnSelection()
         {
+            if (_rebinding) return;
             var r = Selected;
             if (r != null) _selectedKey = r.Key;
             _queryText.Text = r == null ? "" :

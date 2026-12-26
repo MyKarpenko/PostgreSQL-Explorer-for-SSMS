@@ -143,6 +143,33 @@ namespace SsmsPgExplorer.Tasks
             }
         }
 
+        /// <summary>Runs a tool and keeps its stdout (UTF-8) in memory; stderr lines go to <paramref name="onError"/>. Kills the tree on cancel.</summary>
+        public static async Task<(int code, string stdout)> CaptureAsync(string exe, IList<string> args, IDictionary<string, string> env, Action<string> onError, CancellationToken ct)
+        {
+            var psi = new ProcessStartInfo(exe, string.Join(" ", args.Select(Quote)))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = System.IO.Path.GetDirectoryName(exe),
+            };
+            foreach (var kv in env) psi.EnvironmentVariables[kv.Key] = kv.Value;
+            psi.EnvironmentVariables["PGCLIENTENCODING"] = "UTF8";
+            psi.EnvironmentVariables.Remove("PGPASSFILE");
+            using (var p = new Process { StartInfo = psi })
+            {
+                p.ErrorDataReceived += (s, e) => { if (e.Data != null) onError(e.Data); };
+                p.Start();
+                p.BeginErrorReadLine();
+                using (ct.Register(() => { try { if (!p.HasExited) Process.Start(new ProcessStartInfo("taskkill", $"/T /F /PID {p.Id}") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); } catch { } }))
+                {
+                    var stdout = await p.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
+                    await Task.Run(() => p.WaitForExit()).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    return (p.ExitCode, stdout);
+                }
+            }
+        }
+
         /// <summary>
         /// Feeds SQL into psql's stdin ("-f -" must be in <paramref name="psqlArgs"/>), line by line, dropping lines
         /// <paramref name="keep"/> rejects. The SQL comes from <paramref name="producerExe"/>'s stdout (pg_restore -f -) or from

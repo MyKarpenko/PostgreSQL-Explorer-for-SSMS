@@ -437,4 +437,102 @@ WHERE t.oid = @oid", ct, "oid", (uint)_oid)).FirstOrDefault() ?? throw new Inval
             steps.Add(new ScriptStep(Database, $"ALTER TABLE {O["tbl"]} {verb} TRIGGER {Db.Q(O["name"])}"));
         }
     }
+
+    // ------------------------------------------------------------------ Extension
+
+    /// <summary>Version (ALTER EXTENSION ... UPDATE TO, offered along pg_extension_update_paths), schema (relocatable only) and comment.</summary>
+    internal sealed class ExtensionPropertiesDialog : SimplePropertiesDialog
+    {
+        private readonly long _oid;
+        private readonly ComboBox _version = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox _schema = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly Label _versionNote = new Label { AutoSize = true, ForeColor = SystemColors.GrayText };
+
+        public ExtensionPropertiesDialog(ServerRegistration server, string database, long oid) : base(server, database, "Extension Properties", hasOwner: false)
+        {
+            _oid = oid;
+            NameBox.ReadOnly = true;   // extensions can't be renamed
+            FormRow(General, "Version:", _version);
+            FormRow(General, null, _versionNote);
+            FormRow(General, "Schema:", _schema);
+            FinishPages("Member Objects");
+        }
+
+        protected override string Keyword => "EXTENSION";
+        protected override string Target => Db.Q(O["name"]);
+
+        protected override async Task LoadObjectAsync(CancellationToken ct)
+        {
+            O = (await Db.QueryAsync(Server, Database, @"
+SELECT e.extname AS name, e.extversion AS version, n.nspname AS schema, e.extrelocatable::text AS relocatable, pg_get_userbyid(e.extowner) AS owner,
+       obj_description(e.oid, 'pg_extension') AS comment, a.default_version AS default_version, a.comment AS description,
+       (SELECT string_agg(r.extname, ', ' ORDER BY r.extname) FROM pg_depend d JOIN pg_extension r ON r.oid = d.refobjid
+         WHERE d.classid = 'pg_extension'::regclass AND d.objid = e.oid AND d.refclassid = 'pg_extension'::regclass) AS requires,
+       (SELECT string_agg(r.extname, ', ' ORDER BY r.extname) FROM pg_depend d JOIN pg_extension r ON r.oid = d.objid
+         WHERE d.classid = 'pg_extension'::regclass AND d.refobjid = e.oid AND d.refclassid = 'pg_extension'::regclass) AS required_by,
+       array_to_string(e.extconfig::regclass[], ', ') AS config_tables
+FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_available_extensions a ON a.name = e.extname
+WHERE e.oid = @oid", ct, "oid", (uint)_oid)).FirstOrDefault() ?? throw new InvalidOperationException("Extension not found (dropped?).");
+            Text = "Extension Properties - " + O["name"];
+
+            // Only versions reachable from the installed one by the extension's update scripts.
+            var targets = (await Db.QueryAsync(Server, Database,
+                "SELECT target FROM pg_extension_update_paths(@n) WHERE source = @v AND path IS NOT NULL", ct, "n", O["name"], "v", O["version"]))
+                .Select(r => r["target"]).ToList();
+            _version.Items.Add(O["version"]);
+            foreach (var t in targets.OrderBy(t => t, Comparer<string>.Create(CompareVersions))) _version.Items.Add(t);
+            _version.SelectedItem = O["version"];
+            var newer = targets.Where(t => CompareVersions(t, O["version"]) > 0).OrderBy(t => t, Comparer<string>.Create(CompareVersions)).ToList();
+            _versionNote.Text = O["default_version"] == null ? "Not in pg_available_extensions: the extension's files are missing on the server."
+                : newer.Count == 0 ? $"Up to date for the files installed on the server (default version {O["default_version"]})."
+                : $"Update available: {string.Join(", ", newer)} (default {O["default_version"]}). Runs the extension's update scripts; check its release notes first.";
+            _versionNote.ForeColor = newer.Count > 0 ? Color.DarkOrange : SystemColors.GrayText;
+            _version.Enabled = _version.Items.Count > 1;
+
+            if (O["relocatable"] == "true")
+            {
+                foreach (var r in await Db.QueryAsync(Server, Database, "SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' ORDER BY 1", ct)) _schema.Items.Add(r["nspname"]);
+                if (!_schema.Items.Contains(O["schema"])) _schema.Items.Add(O["schema"]);
+            }
+            else _schema.Items.Add(O["schema"]);
+            _schema.SelectedItem = O["schema"];
+            _schema.Enabled = O["relocatable"] == "true";
+
+            var members = await Db.QueryAsync(Server, Database, @"
+SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS obj FROM pg_depend d
+WHERE d.refclassid = 'pg_extension'::regclass AND d.refobjid = @oid AND d.deptype = 'e' ORDER BY 1", ct, "oid", (uint)_oid);
+            Definition.Text = $"-- {members.Count:N0} objects belong to extension {O["name"]} {O["version"]} (DROP EXTENSION drops them all).\r\n" +
+                              string.Join("\r\n", members.Select(m => m["obj"]));
+
+            Info.Group("Extension");
+            Info.Add("Description", O["description"] ?? "");
+            Info.Add("Installed version", O["version"]);
+            Info.Add("Default version (server files)", O["default_version"] ?? "(files missing)");
+            Info.Add("Relocatable", O["relocatable"] == "true" ? "yes (ALTER EXTENSION ... SET SCHEMA)" : "no");
+            Info.Add("Installed by", O["owner"]);
+            Info.Add("Requires", O["requires"] ?? "(none)");
+            Info.Add("Required by", O["required_by"] ?? "(none)");
+            Info.Add("Member objects", members.Count.ToString("N0"));
+            if (!string.IsNullOrEmpty(O["config_tables"])) Info.Add("Configuration tables (dumped by pg_dump)", O["config_tables"]);
+        }
+
+        /// <summary>Orders "1.10" after "1.9"; falls back to ordinal for non-numeric parts.</summary>
+        private static int CompareVersions(string a, string b)
+        {
+            var pa = (a ?? "").Split('.', '-'); var pb = (b ?? "").Split('.', '-');
+            for (var i = 0; i < Math.Max(pa.Length, pb.Length); i++)
+            {
+                var x = i < pa.Length ? pa[i] : "0"; var y = i < pb.Length ? pb[i] : "0";
+                var c = int.TryParse(x, out var nx) && int.TryParse(y, out var ny) ? nx.CompareTo(ny) : string.CompareOrdinal(x, y);
+                if (c != 0) return c;
+            }
+            return 0;
+        }
+
+        protected override void ExtraSteps(List<ScriptStep> steps)
+        {
+            if (_version.SelectedItem is string v && v != O["version"]) steps.Add(new ScriptStep(Database, $"ALTER EXTENSION {Target} UPDATE TO {Db.Lit(v)}"));
+            if (_schema.Enabled && _schema.SelectedItem is string s && s != O["schema"]) steps.Add(new ScriptStep(Database, $"ALTER EXTENSION {Target} SET SCHEMA {Db.Q(s)}"));
+        }
+    }
 }

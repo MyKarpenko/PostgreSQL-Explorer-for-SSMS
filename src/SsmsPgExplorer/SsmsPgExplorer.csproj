@@ -86,6 +86,11 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Query\QueryWindow.cs" />
+    <Compile Include="Query\QueryHistory.cs" />
+    <Compile Include="Query\HistoryWindow.cs" />
+    <Compile Include="Query\HistoryControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Query\QueryControl.cs">
       <SubType>UserControl</SubType>
     </Compile>
@@ -128,6 +133,9 @@
     <Compile Include="Tasks\BackupDialog.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Tasks\GenerateScriptsDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Tasks\RestoreDialog.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -143,6 +151,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Activity\TopQueriesControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Activity\LocksControl.cs">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Activity\MetricTile.cs">

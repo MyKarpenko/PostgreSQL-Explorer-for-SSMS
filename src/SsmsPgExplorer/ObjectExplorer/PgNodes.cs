@@ -156,6 +156,7 @@ namespace SsmsPgExplorer.ObjectExplorer
         {
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Server.Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Server.Database)));
+            items.Add("Query History", null, (s, e) => Run(() => HistoryWindow.OpenAsync(Server, Server.Database)));
             items.Add(new ToolStripSeparator());
             items.Add("New Database...", null, (s, e) => NodeMenus.ShowDialog(() => new DatabaseDialog(Server, null), () => _databases?.RefreshNode()));
             items.Add("New User...", null, (s, e) => NodeMenus.ShowDialog(() => new RoleDialog(Server, Server.Database, null, login: true)));
@@ -209,28 +210,40 @@ namespace SsmsPgExplorer.ObjectExplorer
 
         protected override Icon NodeIcon => Icons.Database;
 
-        protected override Task<IEnumerable<PgNode>> LoadChildrenAsync(CancellationToken ct) =>
-            Task.FromResult<IEnumerable<PgNode>>(new PgNode[]
+        protected override Task<IEnumerable<PgNode>> LoadChildrenAsync(CancellationToken ct)
+        {
+            PgFolderNode extensions = null;
+            extensions = new PgFolderNode(Server, Database, "Extensions", Icons.Folder, async c =>
+                    (await ExtensionsAsync(Server, Database, c).ConfigureAwait(false)).Select(x =>
+                        (PgNode)new PgLeafNode(Server, Database, $"{x.Name} ({x.Detail})", Icons.Extension, x.Name, tooltip: x.Kind,
+                            menu: items =>
+                            {
+                                items.Add(NodeMenus.ScriptAs("Script Extension as", Server, Database,
+                                    k => ObjectScripter.ExtensionAsync(Server, Database, x.Oid, k, CancellationToken.None)));
+                                items.Add(new ToolStripSeparator());
+                                items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new ExtensionPropertiesDialog(Server, Database, x.Oid), () => extensions?.RefreshNode()));
+                            })));
+            return Task.FromResult<IEnumerable<PgNode>>(new PgNode[]
             {
                 new PgFolderNode(Server, Database, "Schemas", Icons.Folder, async c =>
                     (await SchemasAsync(Server, Database, false, c).ConfigureAwait(false)).Select(s => (PgNode)new PgSchemaNode(Server, Database, s))),
                 new PgFolderNode(Server, Database, "System Schemas", Icons.Folder, async c =>
                     (await SchemasAsync(Server, Database, true, c).ConfigureAwait(false)).Select(s => (PgNode)new PgSchemaNode(Server, Database, s))),
-                new PgFolderNode(Server, Database, "Extensions", Icons.Folder, async c =>
-                    (await ExtensionsAsync(Server, Database, c).ConfigureAwait(false)).Select(x =>
-                        (PgNode)new PgLeafNode(Server, Database, $"{x.Name} ({x.Detail})", Icons.Extension, x.Name, tooltip: x.Kind,
-                            menu: items => items.Add(NodeMenus.ScriptAs("Script Extension as", Server, Database,
-                                k => ObjectScripter.ExtensionAsync(Server, Database, x.Oid, k, CancellationToken.None)))))),
+                extensions,
             });
+        }
 
         protected override void BuildMenu(ToolStripItemCollection items)
         {
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Database)));
             items.Add("Search Objects...", null, (s, e) => Run(() => Search.SearchWindow.OpenAsync(Server, Database)));
+            items.Add("Query History", null, (s, e) => Run(() => HistoryWindow.OpenAsync(Server, Database)));
             var tasks = new ToolStripMenuItem("Tasks");
             tasks.DropDownItems.Add("Back Up...", null, (s, e) => NodeMenus.ShowForm(() => new Tasks.BackupDialog(Server, Database)));
             tasks.DropDownItems.Add("Restore...", null, (s, e) => NodeMenus.ShowForm(() => new Tasks.RestoreDialog(Server, Database)));
+            tasks.DropDownItems.Add(new ToolStripSeparator());
+            tasks.DropDownItems.Add("Generate Scripts...", null, (s, e) => NodeMenus.ShowForm(() => new Tasks.GenerateScriptsDialog(Server, Database)));
             items.Add(tasks);
             var reports = new ToolStripMenuItem("Reports");
             reports.DropDownItems.Add("Sequence Usage (all schemas)", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database, Reports.SequenceUsage, execute: true)));
@@ -308,6 +321,7 @@ namespace SsmsPgExplorer.ObjectExplorer
             items.Add("New Query", null, (s, e) => Run(() =>
                 QueryWindow.OpenAsync(Server, Database, $"SET search_path TO {QuoteIdent(Schema)}, public;\r\n\r\n")));
             items.Add("New Table...", null, (s, e) => NodeMenus.ShowDialog(() => new NewTableDialog(Server, Database, Schema)));
+            items.Add("Generate Scripts...", null, (s, e) => NodeMenus.ShowForm(() => new Tasks.GenerateScriptsDialog(Server, Database, Schema)));
             items.Add(new ToolStripSeparator());
             items.Add("Properties", null, (s, e) => NodeMenus.ShowDialog(() => new SchemaPropertiesDialog(Server, Database, Schema), () => (Parent as PgNode)?.RefreshNode()));
         }

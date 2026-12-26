@@ -66,6 +66,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
         private readonly ToolStripStatusLabel _state = new ToolStripStatusLabel("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer();
         private bool _loading;
+        private bool _rebinding;
         private DataTable _data;
         private int? _selectedPid;
 
@@ -107,6 +108,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
         private long _waitRounds;
         private DateTime _waitSince = DateTime.Now;
         private TopQueriesControl _topQueries;
+        private LocksControl _locks;
         private bool? _waitSampling;   // pg_wait_sampling installed in this database
         private int _waitPeriodMs = 10;
 
@@ -167,10 +169,18 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
             var topTab = new TabPage("Top Queries");
             _topQueries = new TopQueriesControl(server, database) { Dock = DockStyle.Fill };
             topTab.Controls.Add(_topQueries);
+            var locksTab = new TabPage("Locks");
+            _locks = new LocksControl(server, database) { Dock = DockStyle.Fill };
+            locksTab.Controls.Add(_locks);
             tabs.TabPages.Add(processes);
             tabs.TabPages.Add(waitsTab);
+            tabs.TabPages.Add(locksTab);
             tabs.TabPages.Add(topTab);
-            tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedTab == topTab) _topQueries.RefreshIfVisible(); };
+            tabs.SelectedIndexChanged += (s, e) =>
+            {
+                if (tabs.SelectedTab == topTab) _topQueries.RefreshIfVisible();
+                if (tabs.SelectedTab == locksTab) _locks.RefreshIfVisible();
+            };
 
             Controls.Add(tabs);
             Controls.Add(_overview);
@@ -191,7 +201,8 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
             {
                 if (e.Button != MouseButtons.Right) return;
                 var hit = _grid.HitTest(e.X, e.Y);
-                if (hit.RowIndex >= 0) _grid.Rows[hit.RowIndex].Selected = true;
+                // CurrentRow is what the menu acts on (Selected => CurrentRow): move it, not just the highlight.
+                if (hit.RowIndex >= 0) { _grid.ClearSelection(); _grid.CurrentCell = _grid.Rows[hit.RowIndex].Cells.Cast<DataGridViewCell>().First(c => c.Visible); _grid.Rows[hit.RowIndex].Selected = true; }
             };
             _grid.ContextMenuStrip = BuildMenu();
             _grid.KeyDown += (s, e) =>
@@ -267,6 +278,7 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
                 UpdateWaits();
                 SampleHost();
                 _topQueries?.RefreshIfVisible();
+                _locks?.RefreshIfVisible();
                 if (error != null)
                 {
                     _state.Text = "Refresh failed: " + ConnectionFactory.Describe(error);
@@ -541,13 +553,17 @@ GROUP BY 1, 2", CancellationToken.None).ConfigureAwait(false);
         private void ApplyFilter()
         {
             if (_data == null) return;
-            if (_grid.CurrentRow?.DataBoundItem is DataRowView cur && int.TryParse(cur["pid"] as string, out var pid)) _selectedPid = pid;
+            if ((_grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0] : _grid.CurrentRow)?.DataBoundItem is DataRowView cur && int.TryParse(cur["pid"] as string, out var pid)) _selectedPid = pid;
             var f = _filter.Text.Trim().Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("*", "[*]");
             var view = _data.DefaultView;
             view.RowFilter = f.Length == 0 ? "" :
                 string.Join(" OR ", new[] { "User", "Application", "Client", "State", "Query", "Database", "Wait" }.Select(c => $"[{c}] LIKE '%{f}%'")) + $" OR pid LIKE '%{f}%'";
             var scroll = _grid.FirstDisplayedScrollingRowIndex;
-            _grid.DataSource = view;
+            // Rebinding moves the current row to the top and raises SelectionChanged: don't let that replace the remembered row.
+            _rebinding = true;
+            try { _grid.DataSource = view; }
+            finally { _rebinding = false; }
+            RestoreSelection();
             if (scroll >= 0 && scroll < _grid.RowCount) _grid.FirstDisplayedScrollingRowIndex = scroll;
         }
 
@@ -565,12 +581,13 @@ GROUP BY 1, 2", CancellationToken.None).ConfigureAwait(false);
 
         private void OnSelection()
         {
+            if (_rebinding) return;
             var row = Selected;
             _queryText.Text = row == null ? "" : (row["Query"] as string ?? "").Replace("\n", "\r\n").Replace("\r\r\n", "\r\n");
             if (row != null && int.TryParse(row["pid"] as string, out var pid)) _selectedPid = pid;
         }
 
-        private DataRowView Selected => _grid.CurrentRow?.DataBoundItem as DataRowView;
+        private DataRowView Selected => (_grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0] : _grid.CurrentRow)?.DataBoundItem as DataRowView;
 
         private void OnCellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {

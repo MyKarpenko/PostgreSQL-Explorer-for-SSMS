@@ -24,20 +24,23 @@ namespace SsmsPgExplorer.UI
             frame.Show();
 
             // Focus that goes straight into a WinForms HWND isn't seen by WPF, so an auto-hidden Object Explorer flyout the
-            // window was opened from stays out (drawn under our content, still taking clicks) for several seconds.
-            // Once the current input is processed, give the WPF host keyboard focus as well.
-            void Focus(object s, EventArgs e)
+            // window was opened from stays out until something else takes WPF focus. (It also stays out, by design, while the
+            // mouse is still over it: that is the shell's auto-hide behaviour, not this.) The toolkit builds the pane's content asynchronously, so poll until the host exists and is
+            // loaded (up to ~3 s), then give it WPF keyboard focus as well.
+            var started = DateTime.Now;
+            var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(100) };
+            timer.Tick += (s, e) =>
             {
-                System.Windows.Forms.Application.Idle -= Focus;
                 ThreadHelper.ThrowIfNotOnUIThread();
+                var host = pane.Content as WindowsFormsHost;
+                if ((host == null || !host.IsLoaded) && (DateTime.Now - started).TotalSeconds < 3) return;
+                timer.Stop();
                 frame.Show();
-                if (pane.Content is WindowsFormsHost host)
-                {
-                    System.Windows.Input.Keyboard.Focus(host);
-                    if (host.Child != null && !host.Child.ContainsFocus) host.Child.Focus();
-                }
-            }
-            System.Windows.Forms.Application.Idle += Focus;
+                if (host == null) return;
+                System.Windows.Input.Keyboard.Focus(host);
+                if (host.Child != null && !host.Child.ContainsFocus) host.Child.Focus();
+            };
+            timer.Start();
         }
     }
 }
