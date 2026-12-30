@@ -244,6 +244,7 @@ namespace SsmsPgExplorer.ObjectExplorer
         {
             items.Add("New Query", null, (s, e) => Run(() => QueryWindow.OpenAsync(Server, Database)));
             items.Add("Activity Monitor", null, (s, e) => Run(() => Activity.ActivityWindow.OpenAsync(Server, Database)));
+            items.Add("Advisor", null, (s, e) => Run(() => Advisor.AdvisorWindow.OpenAsync(Server, Database)));
             items.Add("Search Objects...", null, (s, e) => Run(() => Search.SearchWindow.OpenAsync(Server, Database)));
             items.Add("Query History", null, (s, e) => Run(() => HistoryWindow.OpenAsync(Server, Database)));
             var tasks = new ToolStripMenuItem("Tasks");

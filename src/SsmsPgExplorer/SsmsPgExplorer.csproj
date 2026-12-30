@@ -149,6 +149,12 @@
     <Compile Include="Tasks\RestoreDialog.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Advisor\AdvisorChecks.cs" />
+    <Compile Include="Advisor\BoxOfTricks.cs" />
+    <Compile Include="Advisor\AdvisorWindow.cs" />
+    <Compile Include="Advisor\AdvisorControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Search\SearchSql.cs" />
     <Compile Include="Search\SearchWindow.cs" />
     <Compile Include="Search\SearchControl.cs">
@@ -201,6 +207,8 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Advisor\BoxOfTricks\check_indexes.sql" />
+    <None Include="Advisor\BoxOfTricks\LICENSE.txt" />
     <Content Include="icon.png">
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>

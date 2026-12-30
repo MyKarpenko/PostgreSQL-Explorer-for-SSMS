@@ -254,6 +254,24 @@ Right-click a database > **Reports**. The reports are:
 
 ![Table Size and Vacuum Status report](screenshots/tour/30-report-table-size.png)
 
+## Advisor
+
+Right-click a database > **Advisor**. It runs read-only checks and lists what it finds, most urgent first: priority, area, finding, object and details. Select a finding to see its evidence and a suggested fix; **Open Fix in Query Window** (or double-click) puts the SQL in a new query window, where nothing runs until you execute it. **Learn More** opens the PostgreSQL documentation page (or the Box of Tricks explanation).
+
+| Area | Checks |
+|---|---|
+| Indexes | Invalid, duplicate, overlapping (a leading prefix of another index), unused since the statistics reset, foreign keys without an index, large tables read mostly by sequential scans |
+| Maintenance | Transaction ID / multixact wraparound, autovacuum off, autovacuum disabled on a table, autovacuum not keeping up, missing or stale statistics, transactions open over an hour, inactive replication slots, prepared transactions left over |
+| Configuration | `shared_buffers`, `random_page_cost`, `idle_in_transaction_session_timeout`, `track_io_timing`, slow-query and lock-wait logging, `max_connections`, checkpoints forced by `max_wal_size`, `pg_stat_statements` not loaded or not created |
+| Schema | Tables without a primary key, sequences above 75% of their limit (or of the `int` / `smallint` column they feed) |
+| Workload | Statements taking 10% or more of the execution time (`pg_stat_statements`), temp files, cache hit ratio, deadlocks |
+
+![Advisor with Box of Tricks findings merged in](screenshots/tour/49-advisor.png)
+
+Usage counts are per server and since the last statistics reset (shown in the status bar), so check replicas before dropping an "unused" index. **Copy for AI** copies the shown findings and their fixes as Markdown, without server or host names, to paste into an AI assistant or a ticket.
+
+**SmartPostgres Box of Tricks.** The Advisor works with [Box of Tricks](https://github.com/SmartPostgres/Box-of-Tricks) (MIT, by Smart Postgres). If its `check_indexes()` function is installed in the database, its per-table warnings (autovacuum not keeping up, outdated statistics, wraparound, autovacuum settings, maintenance running now) appear in the same list with the source *Box of Tricks*; where it reports the same problem for the same table, the Advisor shows only its row. If it isn't installed, the Advisor suggests it, and **Install Box of Tricks...** creates the function in a schema you pick (or **Script** shows the SQL). It needs a registration that allows writes. **Uninstall** drops it again. Because `check_indexes()` builds temp tables, the Advisor runs it in a transaction that is always rolled back, so it also works from read-only registrations. It can't run on a read replica.
+
 ## Back Up, Restore and Generate Scripts
 
 Database > **Tasks** opens dialogs that run your own `pg_dump` / `pg_restore` / `psql`.
