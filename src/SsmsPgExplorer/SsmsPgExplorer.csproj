@@ -110,6 +110,17 @@
     <Compile Include="Query\SqlEditorBox.cs" />
     <Compile Include="Query\ResultGrid.cs" />
     <Compile Include="Plans\PlanForAi.cs" />
+    <Compile Include="Mcp\McpSettings.cs" />
+    <Compile Include="Mcp\McpServer.cs" />
+    <Compile Include="Mcp\McpTools.cs" />
+    <Compile Include="Mcp\ServerHealth.cs" />
+    <Compile Include="Mcp\McpHost.cs" />
+    <Compile Include="Mcp\McpOptionsPage.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Mcp\ConfirmDataReadDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Plans\PlanModel.cs" />
     <Compile Include="Plans\PlanGraph.cs">
       <SubType>Component</SubType>
@@ -210,6 +221,11 @@
   <ItemGroup>
     <EmbeddedResource Include="Advisor\BoxOfTricks\check_indexes.sql" />
     <None Include="Advisor\BoxOfTricks\LICENSE.txt" />
+    <Content Include="obj\McpBridge\PgExplorerMcp.exe">
+      <Link>PgExplorerMcp.exe</Link>
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <Visible>false</Visible>
+    </Content>
     <Content Include="icon.png">
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
@@ -278,5 +294,14 @@
     <PackageReference Include="Npgsql" Version="8.0.6" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- stdio bridge for MCP clients (Claude Desktop, Claude Code, VS Code): a separate small exe shipped in the VSIX. -->
+  <Target Name="BuildMcpBridge" BeforeTargets="CoreCompile" DependsOnTargets="GetReferenceAssemblyPaths"
+          Inputs="..\McpBridge\Program.cs" Outputs="obj\McpBridge\PgExplorerMcp.exe">
+    <MakeDir Directories="obj\McpBridge" />
+    <Csc Sources="..\McpBridge\Program.cs" OutputAssembly="obj\McpBridge\PgExplorerMcp.exe" TargetType="exe" Platform="AnyCPU" Prefer32Bit="false"
+         Optimize="true" EmitDebugInformation="false" NoConfig="true" NoStandardLib="true" Deterministic="true"
+         References="mscorlib.dll;System.dll;System.Core.dll;System.Web.Extensions.dll" AdditionalLibPaths="$(TargetFrameworkDirectory)"
+         ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" />
+  </Target>
   <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="'$(VSToolsPath)' != ''" />
 </Project>

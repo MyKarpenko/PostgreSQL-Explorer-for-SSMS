@@ -27,6 +27,9 @@ namespace SsmsPgExplorer.Connection
 
         private static readonly ConcurrentDictionary<string, Resolved> Cache = new ConcurrentDictionary<string, Resolved>();
 
+        /// <summary>Set by the MCP server: a missing password fails instead of showing a prompt nobody asked for.</summary>
+        internal static readonly System.Threading.AsyncLocal<bool> NonInteractive = new System.Threading.AsyncLocal<bool>();
+
         // Passwords typed in the registration dialog without "Remember": kept for this SSMS session only.
         private static readonly ConcurrentDictionary<string, string> SessionPasswords = new ConcurrentDictionary<string, string>();
 
@@ -171,6 +174,8 @@ namespace SsmsPgExplorer.Connection
                     if (r.Password == null && SessionPasswords.TryGetValue(reg.Id, out var sessionPw)) r.Password = sessionPw;
                     if (r.Password == null)
                         Diagnostics.Log.Info($"connect '{reg.DisplayName}' ({reg.Id}): no saved password (RememberPassword={reg.RememberPassword}), prompting");
+                    if (r.Password == null && NonInteractive.Value)
+                        throw new InvalidOperationException($"'{reg.DisplayName}' has no saved password for this SSMS session. Connect to it once in SSMS (or save the password), then try again.");
                     if (r.Password == null)
                     {
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(ct);

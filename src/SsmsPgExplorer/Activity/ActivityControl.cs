@@ -112,8 +112,31 @@ ORDER BY (a.state = 'idle'), a.xact_start NULLS LAST, a.pid";
         private bool? _waitSampling;   // pg_wait_sampling installed in this database
         private int _waitPeriodMs = 10;
 
+        private static readonly List<WeakReference<ActivityControl>> Open = new List<WeakReference<ActivityControl>>();
+
+        /// <summary>
+        /// Overview history of an open Activity Monitor for this server (UI thread): tile title, current value, detail,
+        /// recent points oldest first, and the refresh interval in seconds. Null when none is open.
+        /// </summary>
+        internal static (int intervalSecs, List<(string title, string value, string detail, double[] points)> tiles)? TrendFor(string registrationId)
+        {
+            lock (Open)
+            {
+                Open.RemoveAll(w => !w.TryGetTarget(out var c) || c.IsDisposed);
+                foreach (var w in Open)
+                {
+                    if (!w.TryGetTarget(out var c) || c._server.Id != registrationId || !c._timer.Enabled) continue;
+                    var tiles = new[] { c._cpu, c._mem, c._swap, c._disk, c._io, c._sessions, c._tps, c._cache, c._topWait }
+                        .Where(t => t.History.Length > 0).Select(t => (t.Title, t.Value, t.Detail, t.History)).ToList();
+                    if (tiles.Count > 0) return (c._timer.Interval / 1000, tiles);
+                }
+            }
+            return null;
+        }
+
         public ActivityControl(ServerRegistration server, string database)
         {
+            lock (Open) Open.Add(new WeakReference<ActivityControl>(this));
             _server = server;
             _database = database;
 
@@ -437,7 +460,7 @@ FROM pg_stat_database";
 
         // ================= Resource Waits =================
 
-        private static readonly Dictionary<string, string> WaitHelp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        internal static readonly Dictionary<string, string> WaitHelp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["CPU|Running"] = "Active and not waiting: running on CPU (or in a wait PostgreSQL doesn't instrument).",
             ["Lock|relation"] = "Waiting for a table lock: DDL, LOCK TABLE, or VACUUM FULL / REINDEX against busy tables.",

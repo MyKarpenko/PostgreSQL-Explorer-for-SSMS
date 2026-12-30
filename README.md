@@ -35,6 +35,7 @@ For a walk through every feature with screenshots, see the [feature tour](docs/F
 | **Logical replication** | Server > **Replication** > **Replication Slots** (type, plugin, active or not, WAL retained) and **Replication Status** (role, connected standbys and subscribers with lag, slots, subscriptions, WAL receiver). Database > **Publications** (tables with their column lists and row filters, or the schemas of a `TABLES IN SCHEMA` publication) and **Subscriptions** (enabled / disabled, tables ready, last message, each table's sync state). **Script X as CREATE / DROP / DROP And CREATE** for publications, subscriptions and slots; *New Publication...*, Enable / Disable and Refresh Publication open a script in a query window. Subscription scripts reuse the existing slot (`create_slot = false, copy_data = false`) and show the password as `***`. |
 | **Server Log** | Server > **Management > Server Log** (or *View Server Log*). Lists the log files (`pg_ls_logdir`), marks the current one, and shows the last 1,000 / 5,000 / 10,000 lines or the whole file (`pg_read_binary_file`), with errors in red and warnings in orange, an **Errors and warnings only** filter that keeps their DETAIL / HINT / STATEMENT lines, a text filter, auto refresh every 5 s and Save As. Select a line to see its whole entry. Needs `logging_collector = on` and `pg_monitor` / `pg_read_server_files` (or superuser). On Amazon RDS / Aurora it reads the logs through your AWS CLI profile (`describe-db-log-files`, `download-db-log-file-portion`). |
 | **Multi-server query** | Right-click a server group > **New Query (N servers)**. Every batch runs on all servers in the group (including nested groups) in parallel. Results are merged into one grid with a leading **Server Name** column, as with SSMS group queries. The status bar turns pink so you can always tell you're in a group query. |
+| **AI assistants (MCP)** | An MCP server inside SSMS for Claude Desktop, Claude Code, VS Code and other clients. Off by default, and opted in server by server: **Metadata only** (catalog, plans, Advisor, server health and performance, sessions, locks, top queries) or **Data read** (read-only queries that you confirm one by one in SSMS, row-capped, with personal-looking columns masked). Never writes. See [AI assistants](#ai-assistants-mcp-server). |
 | **Theme** | Follows the SSMS light / dark / blue theme. |
 
 ![Server groups](docs/screenshots/server-groups.png)
@@ -175,6 +176,23 @@ Every properties and New dialog builds a change script from what you edited. **S
 <img src="docs/screenshots/server-properties-agent.png" alt="Server Properties, PostgreSQL Agent page with the pg_cron status" width="560">
 <img src="docs/screenshots/agent-menu.png" alt="PostgreSQL Agent context menu: New Job, View History, Enable / Properties" width="240">
 </p>
+
+## AI assistants (MCP server)
+
+PostgreSQL Explorer can serve the servers you choose to AI assistants that speak the [Model Context Protocol](https://modelcontextprotocol.io): Claude Desktop, Claude Code, VS Code and others. The server runs inside SSMS, so the assistant uses the connections, credentials and checks you already have.
+
+**Off until you turn it on, server by server.** Enable it in **Tools > Options > PostgreSQL Explorer > MCP**. Then set **AI access** on each server you want to share (right-click it in PostgreSQL Registered Servers > **AI Access**, or in its properties). Servers left **Off** are not listed and can't be named.
+
+| Level | What the assistant can do |
+|---|---|
+| **Metadata only** | List databases and objects, describe tables (columns, constraints, indexes with sizes and scan counts, statistics without sample values), estimated plans (`EXPLAIN`), the plan and SQL in your last query window, the Advisor, **server health** (host CPU / memory / disk where available, sessions vs `max_connections`, blocking, long transactions, throughput, WAL rate, waits, cache hit, checkpoints, wraparound, replication lag and slots, the Activity Monitor trend), sessions, lock chains, top queries (`pg_stat_statements`) and wait events. It can also **open SQL in a new query window** for you to review. It never runs it. |
+| **Data read** | The above, plus `run_query` (one read-only statement) and `EXPLAIN ANALYZE`. These return table data, so every read has to pass all of these checks, in order: data reads allowed in the options page; the server set to Data read (you type its name to confirm); an **active grant** (right-click > AI Access > Grant Data Reads; 60 minutes by default, held in memory only); your **Allow once** in a dialog that shows the client, server, database and SQL (Deny is the default, and no answer in 2 minutes counts as Deny). The statement then runs in a `READ ONLY` transaction that is rolled back, with a timeout and a row cap (100 by default, 1,000 at most). Columns whose names look personal (email, phone, name, address, birth date, ...) are masked unless you untick that in the dialog. |
+
+There are no write, kill or settings tools, whatever the level. Literal values in query texts, plans and editor SQL are masked by default. Every tool call is written to `%APPDATA%\SsmsPgExplorer\mcp-audit.log` (client, tool, server, outcome, row count, masked SQL, never result values). The server listens on `127.0.0.1` only, needs a random bearer token, and refuses requests carrying a foreign `Host` or `Origin` header.
+
+**Connecting a client.** The options page has **Copy for Claude Desktop / Claude Code / VS Code** buttons. They configure `PgExplorerMcp.exe`, a small bridge SSMS keeps in `%LOCALAPPDATA%\SsmsPgExplorer`. The bridge reads the token itself, so no secret goes into the client's configuration. **Copy URL and token** is there for clients that connect over HTTP.
+
+**Limits.** These settings control what the AI client can ask for. They don't stop other programs running as you, and `READ ONLY` doesn't stop a function that writes through `dblink` or a foreign server. Use a login that can only read what the assistant may see. Results you allow are sent to the client and its AI provider.
 
 ## Read-only by default
 

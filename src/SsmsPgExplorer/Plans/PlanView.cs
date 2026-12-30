@@ -225,6 +225,8 @@ namespace SsmsPgExplorer.Plans
             if (lines.Count > 0) Clipboard.SetText(string.Join(Environment.NewLine, lines));
         }
 
+        internal StatementPlan CurrentPlan => Current;
+
         private StatementPlan Current => _statements.SelectedIndex >= 0 && _statements.SelectedIndex < _plans.Count ? _plans[_statements.SelectedIndex] : null;
 
         private void CopyForAi(bool maskLiterals)

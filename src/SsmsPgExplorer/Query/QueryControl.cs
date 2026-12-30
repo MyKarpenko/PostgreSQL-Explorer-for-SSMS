@@ -101,8 +101,34 @@ namespace SsmsPgExplorer.Query
         private CancellationTokenSource _cts;
         private bool _suppressDbChange;
 
+        /// <summary>The query window the user worked in last (for the MCP get_editor_sql / get_current_plan tools).</summary>
+        private static WeakReference<QueryControl> _lastActive;
+
+        internal sealed class Snapshot
+        {
+            public ServerRegistration Server;   // null for a multi-server window
+            public string Database, Text, Selection;
+            public Plans.StatementPlan Plan;
+        }
+
+        /// <summary>Editor text and current plan of the last active query window. Call on the UI thread.</summary>
+        internal static Snapshot McpSnapshot()
+        {
+            if (_lastActive == null || !_lastActive.TryGetTarget(out var q) || q.IsDisposed) return null;
+            return new Snapshot
+            {
+                Server = q._multi ? null : q._servers[0],
+                Database = q._multi ? null : q._database,
+                Text = q._editor.Text,
+                Selection = q._editor.SelectionLength > 0 ? q._editor.SelectedText : null,
+                Plan = q._planView.CurrentPlan,
+            };
+        }
+
         public QueryControl(QueryWindow.Context ctx)
         {
+            _lastActive = new WeakReference<QueryControl>(this);
+            Enter += (s, e) => _lastActive = new WeakReference<QueryControl>(this);
             _servers = ctx.Servers;
             _multi = ctx.IsMulti;
             _groupLabel = ctx.GroupLabel;

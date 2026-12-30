@@ -92,6 +92,13 @@ namespace SsmsPgExplorer.RegisteredServers
 
             ServerStore.Changed += OnStoreChanged;
             Disposed += (s, e) => ServerStore.Changed -= OnStoreChanged;
+            // AI access marker: grants expire, so refresh the node texts now and then.
+            var aiTimer = new Timer { Interval = 30000 };
+            aiTimer.Tick += (s, e) => UpdateAiMarkers();
+            aiTimer.Start();
+            EventHandler grants = (s, e) => { if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)UpdateAiMarkers); };
+            Mcp.AiAccess.GrantsChanged += grants;
+            Disposed += (s, e) => { aiTimer.Dispose(); Mcp.AiAccess.GrantsChanged -= grants; };
             Theme.Attach(this);
             Reload();
         }
@@ -162,13 +169,15 @@ namespace SsmsPgExplorer.RegisteredServers
                 foreach (var reg in regs.OrderBy(r => r.GroupPath, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase))
                 {
                     var parent = GroupNode(reg.GroupPath);
-                    var node = new TreeNode(reg.DisplayName)
+                    var node = new TreeNode(reg.DisplayName + AiMarker(reg))
                     {
                         ImageKey = "server",
                         SelectedImageKey = "server",
                         Tag = reg,
                         ToolTipText = $"{reg.Host}:{reg.Port}/{reg.Database}  user={reg.Username}  auth={reg.Auth}{(reg.AllowWrites ? "  WRITES ALLOWED" : "")}"
-                            + (string.IsNullOrWhiteSpace(reg.Description) ? "" : Environment.NewLine + reg.Description),
+                            + (string.IsNullOrWhiteSpace(reg.Description) ? "" : Environment.NewLine + reg.Description)
+                            + (Mcp.AiAccess.Of(reg) == Mcp.AiAccessLevel.Off ? "" : Environment.NewLine + "AI access (MCP): " + Mcp.AiAccess.Label(Mcp.AiAccess.Of(reg))
+                                + (Mcp.AiAccess.GrantText(reg.Id) is string g ? ", data reads granted " + g : "")),
                     };
                     if (reg.AllowWrites) node.ForeColor = Color.Firebrick;
                     parent.Nodes.Add(node);
@@ -185,6 +194,58 @@ namespace SsmsPgExplorer.RegisteredServers
             _root.Nodes[0].Expand();
             foreach (var n in AllNodes(_tree.Nodes).Where(n => n.Tag is string t && t.Length > 0 && expanded.Contains(t)).ToList()) n.Expand();
             _tree.SelectedNode?.EnsureVisible();
+        }
+
+        /// <summary>"  [AI: metadata]", "  [AI: data read until 15:30]" ... after the server name; empty when Off.</summary>
+        private static string AiMarker(ServerRegistration reg)
+        {
+            switch (Mcp.AiAccess.Of(reg))
+            {
+                case Mcp.AiAccessLevel.Metadata: return "  [AI: metadata]";
+                case Mcp.AiAccessLevel.DataRead:
+                    var g = Mcp.AiAccess.GrantText(reg.Id);
+                    return g == null ? "  [AI: data read, no grant]" : "  [AI: data read " + g + "]";
+                default: return "";
+            }
+        }
+
+        private void UpdateAiMarkers()
+        {
+            if (IsDisposed) return;
+            foreach (var n in AllNodes(_tree.Nodes))
+                if (n.Tag is ServerRegistration r)
+                {
+                    var text = r.DisplayName + AiMarker(r);
+                    if (n.Text != text) n.Text = text;
+                }
+        }
+
+        private ToolStripMenuItem AiAccessMenu(ServerRegistration reg)
+        {
+            var level = Mcp.AiAccess.Of(reg);
+            var menu = new ToolStripMenuItem("AI Access (MCP)");
+            void Set(Mcp.AiAccessLevel to)
+            {
+                if (to == level) return;
+                if (to == Mcp.AiAccessLevel.DataRead && !Mcp.AiAccessUi.ConfirmDataReadLevel(this, reg.DisplayName)) return;
+                var fresh = ServerStore.Find(reg.Id) ?? reg;
+                fresh.AiAccess = Mcp.AiAccess.ToStored(to);
+                if (to != Mcp.AiAccessLevel.DataRead) Mcp.AiAccess.Revoke(reg.Id);
+                ServerStore.Upsert(fresh);
+                if (to == Mcp.AiAccessLevel.DataRead) Mcp.AiAccessUi.StartGrant(this, fresh);
+            }
+            menu.DropDownItems.Add(new ToolStripMenuItem("Off", null, (s, e) => Set(Mcp.AiAccessLevel.Off)) { Checked = level == Mcp.AiAccessLevel.Off });
+            menu.DropDownItems.Add(new ToolStripMenuItem("Metadata Only", null, (s, e) => Set(Mcp.AiAccessLevel.Metadata)) { Checked = level == Mcp.AiAccessLevel.Metadata });
+            menu.DropDownItems.Add(new ToolStripMenuItem("Data Read...", null, (s, e) => Set(Mcp.AiAccessLevel.DataRead)) { Checked = level == Mcp.AiAccessLevel.DataRead });
+            menu.DropDownItems.Add(new ToolStripSeparator());
+            var grant = Mcp.AiAccess.GrantText(reg.Id);
+            menu.DropDownItems.Add(new ToolStripMenuItem(grant == null ? "Grant Data Reads..." : "Renew Data Read Grant...", null, (s, e) => Mcp.AiAccessUi.StartGrant(this, reg))
+            { Enabled = level == Mcp.AiAccessLevel.DataRead });
+            menu.DropDownItems.Add(new ToolStripMenuItem("Revoke Data Read Grant" + (grant == null ? "" : $" ({grant})"), null, (s, e) => Mcp.AiAccess.Revoke(reg.Id))
+            { Enabled = grant != null });
+            menu.DropDownItems.Add(new ToolStripSeparator());
+            menu.DropDownItems.Add("MCP Settings...", null, (s, e) => SsmsPgExplorerPackage.Instance?.ShowOptionPage(typeof(Mcp.McpOptionsPage)));
+            return menu;
         }
 
         private static IEnumerable<TreeNode> AllNodes(TreeNodeCollection nodes)
@@ -208,6 +269,7 @@ namespace SsmsPgExplorer.RegisteredServers
                     ThreadHelper.JoinableTaskFactory.RunAsync(() => Activity.ActivityWindow.OpenAsync(reg, reg.Database)).FileAndForget("SsmsPgExplorer/Activity"));
                 m.Items.Add(connect);
                 m.Items.Add("Test Connection", null, (s, e) => TestConnection(reg));
+                m.Items.Add(AiAccessMenu(reg));
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add(MoveToMenu(node));
                 m.Items.Add("Edit Registration...", null, (s, e) => EditRegistration(reg));
@@ -256,7 +318,9 @@ namespace SsmsPgExplorer.RegisteredServers
             var reg = new ServerRegistration { Group = group ?? "" };
             using (var dlg = new ServerDialog(reg, isNew: true))
             {
-                if (dlg.ShowDialog(this) == DialogResult.OK) ServerStore.Upsert(dlg.Result);
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                ServerStore.Upsert(dlg.Result);
+                AfterAiAccessEdit(dlg, this);
             }
         }
 
@@ -267,7 +331,14 @@ namespace SsmsPgExplorer.RegisteredServers
                 if (dlg.ShowDialog() != DialogResult.OK) return;
                 ConnectionFactory.Forget(reg.Id);
                 ServerStore.Upsert(dlg.Result);
+                AfterAiAccessEdit(dlg, null);
             }
+        }
+
+        private static void AfterAiAccessEdit(ServerDialog dlg, IWin32Window owner)
+        {
+            if (Mcp.AiAccess.Of(dlg.Result) != Mcp.AiAccessLevel.DataRead) Mcp.AiAccess.Revoke(dlg.Result.Id);
+            else if (dlg.GrantAfterSave) Mcp.AiAccessUi.StartGrant(owner, dlg.Result);
         }
 
         private void DeleteSelected()

@@ -93,13 +93,17 @@ namespace SsmsPgExplorer.Plans
         }
 
         /// <summary>Reads the context on its own read-only connection (the query window's session may be mid-transaction).</summary>
-        public static async Task<Context> LoadAsync(ServerRegistration reg, string database, StatementPlan plan, CancellationToken ct)
+        public static Task<Context> LoadAsync(ServerRegistration reg, string database, StatementPlan plan, CancellationToken ct) =>
+            LoadAsync(reg, database, Relations(plan), ct);
+
+        /// <summary>Same context for an explicit list of schema.relation pairs (schema null = search_path).</summary>
+        public static async Task<Context> LoadAsync(ServerRegistration reg, string database, List<KeyValuePair<string, string>> relations, CancellationToken ct)
         {
             var ctx = new Context();
             try
             {
                 using (var conn = await ConnectionFactory.OpenAsync(reg, database, readOnly: true, ct).ConfigureAwait(false))
-                    await LoadAsync(conn, plan, ctx, ct).ConfigureAwait(false);
+                    await LoadAsync(conn, relations, ctx, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
@@ -110,7 +114,7 @@ namespace SsmsPgExplorer.Plans
             return ctx;
         }
 
-        private static async Task LoadAsync(NpgsqlConnection conn, StatementPlan plan, Context ctx, CancellationToken ct)
+        private static async Task LoadAsync(NpgsqlConnection conn, List<KeyValuePair<string, string>> relations, Context ctx, CancellationToken ct)
         {
             using (var cmd = new NpgsqlCommand("SELECT current_setting('server_version_num')::int, pg_is_in_recovery()", conn))
             using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
@@ -124,7 +128,7 @@ namespace SsmsPgExplorer.Plans
                         ctx.Settings.Add(new KeyValuePair<string, string>(r.GetString(0), FormatSetting(r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2))));
             }
 
-            var rels = Relations(plan);
+            var rels = relations ?? new List<KeyValuePair<string, string>>();
             if (rels.Count > MaxTables) { ctx.MoreTables = rels.Count - MaxTables; rels = rels.Take(MaxTables).ToList(); }
             if (rels.Count == 0) return;
 
@@ -320,6 +324,18 @@ FROM pg_stat_all_tables WHERE relid = ANY(@o)", r =>
             sb.AppendLine(p.IsActual
                 ? "Explain where the time goes in this plan and why the planner chose it. Suggest concrete fixes (indexes, statistics, query rewrite, settings), the expected effect of each, and how to verify it."
                 : "Explain this plan and the planner's choices, point out likely problems (row estimates, scans, joins, sorts), and suggest concrete fixes (indexes, statistics, query rewrite, settings) and how to verify them with EXPLAIN ANALYZE.");
+            return sb.ToString();
+        }
+
+        /// <summary>Table definitions and statistics only (describe_table).</summary>
+        public static string TablesToMarkdown(Context ctx, string database)
+        {
+            var sb = new StringBuilder();
+            if (ctx.Version > 0) sb.AppendLine($"PostgreSQL {ctx.Version / 10000}.{ctx.Version % 10000}" + (ctx.InRecovery ? " (read replica)" : "") + $", database `{database}`.");
+            if (ctx.Error != null) sb.AppendLine("Table definitions could not be read: " + ctx.Error);
+            foreach (var t in ctx.Tables) AppendTable(sb, t);
+            if (ctx.Missing.Count > 0) { sb.AppendLine(); sb.AppendLine("Not found: " + string.Join(", ", ctx.Missing.Select(m => $"`{m}`")) + "."); }
+            if (ctx.MoreTables > 0) { sb.AppendLine(); sb.AppendLine($"({ctx.MoreTables} more not described; ask for fewer at a time.)"); }
             return sb.ToString();
         }
 

@@ -274,6 +274,26 @@ Usage counts are per server and since the last statistics reset (shown in the st
 
 **SmartPostgres Box of Tricks.** The Advisor works with [Box of Tricks](https://github.com/SmartPostgres/Box-of-Tricks) (MIT, by Smart Postgres). If its `check_indexes()` function is installed in the database, its per-table warnings (autovacuum not keeping up, outdated statistics, wraparound, autovacuum settings, maintenance running now) appear in the same list with the source *Box of Tricks*; where it reports the same problem for the same table, the Advisor shows only its row. If it isn't installed, the Advisor suggests it, and **Install Box of Tricks...** creates the function in a schema you pick (or **Script** shows the SQL). It needs a registration that allows writes. **Uninstall** drops it again. Because `check_indexes()` builds temp tables, the Advisor runs it in a transaction that is always rolled back, so it also works from read-only registrations. It can't run on a read replica.
 
+## AI assistants (MCP)
+
+**Tools > Options > PostgreSQL Explorer > MCP** turns on an MCP server inside SSMS for Claude Desktop, Claude Code, VS Code and other MCP clients. It listens on `127.0.0.1` only and needs a token. The **Copy for ...** buttons give each client a configuration that starts the `PgExplorerMcp.exe` bridge, so the token never goes into a client's settings.
+
+Every server starts **Off**: not listed, can't be named. Right-click a server > **AI Access** to set it to **Metadata only** or **Data read**. The tree shows the level next to the name, for example `[AI: metadata]` or `[AI: data read until 15:30]`.
+
+| Tool | Level | What it returns |
+|---|---|---|
+| `list_servers`, `list_databases`, `list_objects` | Metadata | Opted-in servers and their access; databases; tables, views, sequences and functions with estimated rows and size |
+| `describe_table` | Metadata | Columns, constraints, indexes (size, scans), extended statistics, value-free column statistics, vacuum / analyze state |
+| `explain` | Metadata | Estimated plan with its tables, as in plan Copy for AI. `analyze: true` runs the query, so it needs Data read |
+| `get_current_plan`, `get_editor_sql` | Metadata | The plan / SQL in the query window you used last (literals masked) |
+| `open_query_window` | Metadata | Opens the SQL in a new query window with a "proposed by" header. Nothing runs |
+| `run_advisor` | Metadata | Advisor findings with fixes |
+| `server_health` | Metadata | Starts with what needs attention, then host, sessions, throughput, waits, maintenance, replication and the Activity Monitor trend |
+| `activity`, `locks`, `top_queries`, `top_waits` | Metadata | Sessions, blocking chains, `pg_stat_statements` top statements, sampled wait events (query literals masked) |
+| `run_query` | Data read | One read-only statement, row-capped, personal-looking columns masked |
+
+A data read also needs: **Allow data reads** in the options page; an active **grant** (AI Access > Grant Data Reads, 60 minutes by default, ends when SSMS closes); and your **Allow once** in the confirmation dialog, which shows the client, the server and the SQL. With *Ask me to confirm: First query of each grant*, later reads in the same grant don't ask again. Refusals tell the assistant which check failed, so it can tell you what to do. Every call is logged in `mcp-audit.log` (options page > Open audit log) with masked SQL and no result values.
+
 ## Back Up, Restore and Generate Scripts
 
 Database > **Tasks** opens dialogs that run your own `pg_dump` / `pg_restore` / `psql`.

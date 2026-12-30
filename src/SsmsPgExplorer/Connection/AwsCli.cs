@@ -74,7 +74,8 @@ namespace SsmsPgExplorer.Connection
             }
             catch (SsoExpiredException ex)
             {
-                if (!await SsoLogin.EnsureAsync(ex.Profile, ct).ConfigureAwait(false)) throw;
+                // MCP tool calls never pop up a sign-in: the user signs in from SSMS and the AI client retries.
+                if (ConnectionFactory.NonInteractive.Value || !await SsoLogin.EnsureAsync(ex.Profile, ct).ConfigureAwait(false)) throw;
                 return await RunAsync(args, ct).ConfigureAwait(false);
             }
         }

@@ -45,6 +45,9 @@ namespace SsmsPgExplorer.Activity
 
         public void Clear() { _history.Clear(); Invalidate(); }
 
+        /// <summary>Recent points, oldest first (UI thread).</summary>
+        internal double[] History => _history.ToArray();
+
         private readonly ToolTip _tip = new ToolTip();
 
         protected override void OnPaint(PaintEventArgs e)

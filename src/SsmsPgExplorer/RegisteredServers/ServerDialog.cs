@@ -27,6 +27,7 @@ namespace SsmsPgExplorer.RegisteredServers
         private readonly TextBox _profile = new TextBox();
         private readonly TextBox _region = new TextBox();
         private readonly ComboBox _ssl = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox _aiAccess = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly CheckBox _allowWrites = new CheckBox { Text = "Allow write sessions (default is read-only)", AutoSize = true, ForeColor = Color.Firebrick };
         private readonly TableLayoutPanel _grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(10), AutoScroll = true };
 
@@ -53,6 +54,7 @@ namespace SsmsPgExplorer.RegisteredServers
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
             _auth.Items.AddRange(new object[] { "Password", "AWS Secrets Manager", "RDS IAM token" });
+            _aiAccess.Items.AddRange(new object[] { "Off", "Metadata only", "Data read" });
             _ssl.Items.AddRange(new object[] { "Disable", "Prefer", "Require", "VerifyCA", "VerifyFull" });
 
             Section("Connection");
@@ -72,6 +74,7 @@ namespace SsmsPgExplorer.RegisteredServers
             Row("Group (a/b):", _group);
             Row("Description:", _description);
             Row("", _allowWrites);
+            Row("AI access (MCP):", _aiAccess);
             Row("", new Label
             {
                 AutoSize = true,
@@ -115,6 +118,10 @@ namespace SsmsPgExplorer.RegisteredServers
         }
 
         private string _pendingPassword;
+        private bool _grantAfterSave;
+
+        /// <summary>The user just raised the server to Data read: offer the first grant once the registration is saved.</summary>
+        public bool GrantAfterSave => _grantAfterSave;
 
         // Every control gets an explicit (column, row) cell. With auto-flow placement, hiding a row's
         // controls made the TableLayoutPanel re-flow and swap labels and inputs between columns.
@@ -169,6 +176,7 @@ namespace SsmsPgExplorer.RegisteredServers
             _ssl.SelectedItem = _reg.SslMode ?? "Require";
             if (_ssl.SelectedIndex < 0) _ssl.SelectedItem = "Require";
             _allowWrites.Checked = _reg.AllowWrites;
+            _aiAccess.SelectedIndex = (int)Mcp.AiAccess.Of(_reg);
             ToggleAuthRows();
         }
 
@@ -213,6 +221,15 @@ namespace SsmsPgExplorer.RegisteredServers
             _reg.AwsRegion = _region.Text.Trim();
             _reg.SslMode = (string)_ssl.SelectedItem ?? "Require";
             _reg.AllowWrites = _allowWrites.Checked;
+            var level = (Mcp.AiAccessLevel)Math.Max(0, _aiAccess.SelectedIndex);
+            var wasLevel = Mcp.AiAccess.Of(_reg);
+            if (validate && level == Mcp.AiAccessLevel.DataRead && wasLevel != Mcp.AiAccessLevel.DataRead)
+            {
+                // Raising to Data read: typed confirmation, then an optional grant.
+                if (!Mcp.AiAccessUi.ConfirmDataReadLevel(this, _reg.DisplayName)) return false;
+                _grantAfterSave = true;
+            }
+            _reg.AiAccess = Mcp.AiAccess.ToStored(level);
 
             if (mode == AuthMode.Password)
             {

@@ -37,6 +37,8 @@ namespace SsmsPgExplorer.Model
         [DataMember(Order = 13)] public string SslMode { get; set; } = "Require";
         /// <summary>When false (default) every session is forced to default_transaction_read_only = on.</summary>
         [DataMember(Order = 14)] public bool AllowWrites { get; set; }
+        /// <summary>AI access through the MCP server: null / "Off", "Metadata" or "DataRead". Off unless set.</summary>
+        [DataMember(Order = 15, EmitDefaultValue = false)] public string AiAccess { get; set; }
 
         public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"{Host}:{Port}" : Name;
 

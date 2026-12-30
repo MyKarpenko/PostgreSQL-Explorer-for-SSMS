@@ -24,6 +24,7 @@ namespace SsmsPgExplorer
     [ProvideToolWindow(typeof(Logs.ServerLogWindow.Pane), MultiInstances = true, Style = VsDockStyle.MDI, Transient = true)]
     [ProvideToolWindow(typeof(EditData.EditDataWindow.Pane), MultiInstances = true, Style = VsDockStyle.MDI, Transient = true)]
     // Load at startup so connected Postgres servers can be (re)attached to Object Explorer without a click.
+    [ProvideOptionPage(typeof(Mcp.McpOptionsPage), "PostgreSQL Explorer", "MCP", 0, 0, true)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
     [Guid(PackageGuids.guidSsmsPgExplorerPackageString)]
     public sealed class SsmsPgExplorerPackage : ToolkitPackage
@@ -38,6 +39,13 @@ namespace SsmsPgExplorer
 
             await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             ObjectExplorerBridge.Initialize(this);
+            Mcp.McpHost.Initialize(this);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Mcp.McpHost.Shutdown();
+            base.Dispose(disposing);
         }
     }
 }
