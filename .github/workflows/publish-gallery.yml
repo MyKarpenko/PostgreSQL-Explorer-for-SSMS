@@ -1,0 +1,29 @@
+name: Publish to SSMS Gallery
+
+# Uploads the VSIX attached to a GitHub release to https://ssmsgallery.azurewebsites.net.
+# It does not build: compiling needs a local SSMS install (see CLAUDE.md).
+# Attach SsmsPgExplorer.vsix before publishing the release, or the download step fails.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the VSIX from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SsmsPgExplorer.vsix
+
+      - name: Upload to the SSMS Gallery
+        uses: madskristensen/publish-vsixgallery@v1
+        with:
+          vsix-file: SsmsPgExplorer.vsix
+          gallery-url: https://ssmsgallery.azurewebsites.net
+          readme: https://raw.githubusercontent.com/${{ github.repository }}/main/README.md
+          manage-token: ${{ secrets.VSIX_GALLERY_MANAGE_TOKEN }}

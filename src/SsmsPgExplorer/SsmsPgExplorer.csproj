@@ -201,6 +201,9 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <Content Include="icon.png">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <!-- Licensing: our MIT license (shown by the VSIX installer) and the notices for redistributed components. -->
     <Content Include="..\..\LICENSE.txt">
       <Link>LICENSE.txt</Link>
