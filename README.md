@@ -4,6 +4,8 @@
 
 An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSMS. You get Registered Servers, Object Explorer nodes, multi-server queries and an SSMS-style query window for Postgres, without leaving SSMS.
 
+Get it from the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest).
+
 ![Registered Servers and the registration dialog](docs/screenshots/registered-servers-new-registration.png)
 
 ## Features
@@ -236,12 +238,14 @@ Tokens are cached by the AWS CLI (`~/.aws/sso/cache`). The extension keeps secre
 
 You need SSMS **22.6 or later** (x64 or ARM64).
 
-### From a release (recommended)
+### From the SSMS Gallery or a release (recommended)
 
-1. Download `SsmsPgExplorer.vsix` from the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest).
+1. Download `SsmsPgExplorer.vsix` from the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest). Both have the same file; every release is published to the gallery.
 2. Close SSMS.
 3. Double-click the `.vsix`. If it doesn't open, run SSMS's own installer instead (see below).
 4. Start SSMS, then open **Tools > PostgreSQL Registered Servers**.
+
+The community [SSMS Extension Manager](https://github.com/Blake-goofy/ssms-extension-manager) can also install it from the gallery and tell you when an update is out.
 
 <img src="docs/screenshots/tools-menu.png" alt="SSMS Tools menu with PostgreSQL Registered Servers, New PostgreSQL Query and Re-attach to Object Explorer" width="420">
 
