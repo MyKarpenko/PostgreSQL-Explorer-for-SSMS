@@ -4,7 +4,7 @@
 
 An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSMS. You get Registered Servers, Object Explorer nodes, multi-server queries and an SSMS-style query window for Postgres, without leaving SSMS.
 
-Get it from the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest).
+Get it from the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest). It is also listed in Erik Ejlskov Jensen's [SSMS extensions list](https://github.com/ErikEJ/SsmsExtensions).
 
 ![Registered Servers and the registration dialog](docs/screenshots/registered-servers-new-registration.png)
 
