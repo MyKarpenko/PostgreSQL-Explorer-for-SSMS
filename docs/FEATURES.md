@@ -280,6 +280,11 @@ Usage counts are per server and since the last statistics reset (shown in the st
 
 Every server starts **Off**: not listed, can't be named. Right-click a server > **AI Access** to set it to **Metadata only** or **Data read**. The tree shows the level next to the name, for example `[AI: metadata]` or `[AI: data read until 15:30]`.
 
+<img src="screenshots/mcp-ai-markers.png" alt="PostgreSQL Registered Servers with shop-analytics [AI: data read until 13:05] and shop-replica [AI: metadata]" width="330">
+<img src="screenshots/mcp-data-read-opt-in.png" alt="Allow AI data reads: type the registered name to confirm" width="480">
+
+<img src="screenshots/mcp-options.png" alt="Tools > Options > PostgreSQL Explorer > MCP" width="620">
+
 | Tool | Level | What it returns |
 |---|---|---|
 | `list_servers`, `list_databases`, `list_objects` | Metadata | Opted-in servers and their access; databases; tables, views, sequences and functions with estimated rows and size |
@@ -292,7 +297,13 @@ Every server starts **Off**: not listed, can't be named. Right-click a server > 
 | `activity`, `locks`, `top_queries`, `top_waits` | Metadata | Sessions, blocking chains, `pg_stat_statements` top statements, sampled wait events (query literals masked) |
 | `run_query` | Data read | One read-only statement, row-capped, personal-looking columns masked |
 
+`open_query_window` hands SQL back to you instead of running it:
+
+<img src="screenshots/mcp-open-query-window.png" alt="New PostgreSQL query window with the header: Proposed by claude-ai through MCP. Review before running: nothing has been executed" width="760">
+
 A data read also needs: **Allow data reads** in the options page; an active **grant** (AI Access > Grant Data Reads, 60 minutes by default, ends when SSMS closes); and your **Allow once** in the confirmation dialog, which shows the client, the server and the SQL. With *Ask me to confirm: First query of each grant*, later reads in the same grant don't ask again. Refusals tell the assistant which check failed, so it can tell you what to do. Every call is logged in `mcp-audit.log` (options page > Open audit log) with masked SQL and no result values.
+
+<img src="screenshots/mcp-confirm-data-read.png" alt="AI data read request dialog with Allow once and Deny" width="620">
 
 ## Back Up, Restore and Generate Scripts
 

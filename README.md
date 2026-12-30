@@ -183,14 +183,20 @@ PostgreSQL Explorer can serve the servers you choose to AI assistants that speak
 
 **Off until you turn it on, server by server.** Enable it in **Tools > Options > PostgreSQL Explorer > MCP**. Then set **AI access** on each server you want to share (right-click it in PostgreSQL Registered Servers > **AI Access**, or in its properties). Servers left **Off** are not listed and can't be named.
 
+<img src="docs/screenshots/mcp-ai-access-menu.png" alt="Right-click a server > AI Access (MCP): Off, Metadata Only, Data Read, Renew or Revoke the data read grant, MCP Settings. The tree shows [AI: data read until 13:05] and [AI: metadata] next to the servers" width="560">
+
 | Level | What the assistant can do |
 |---|---|
 | **Metadata only** | List databases and objects, describe tables (columns, constraints, indexes with sizes and scan counts, statistics without sample values), estimated plans (`EXPLAIN`), the plan and SQL in your last query window, the Advisor, **server health** (host CPU / memory / disk where available, sessions vs `max_connections`, blocking, long transactions, throughput, WAL rate, waits, cache hit, checkpoints, wraparound, replication lag and slots, the Activity Monitor trend), sessions, lock chains, top queries (`pg_stat_statements`) and wait events. It can also **open SQL in a new query window** for you to review. It never runs it. |
 | **Data read** | The above, plus `run_query` (one read-only statement) and `EXPLAIN ANALYZE`. These return table data, so every read has to pass all of these checks, in order: data reads allowed in the options page; the server set to Data read (you type its name to confirm); an **active grant** (right-click > AI Access > Grant Data Reads; 60 minutes by default, held in memory only); your **Allow once** in a dialog that shows the client, server, database and SQL (Deny is the default, and no answer in 2 minutes counts as Deny). The statement then runs in a `READ ONLY` transaction that is rolled back, with a timeout and a row cap (100 by default, 1,000 at most). Columns whose names look personal (email, phone, name, address, birth date, ...) are masked unless you untick that in the dialog. |
 
+<img src="docs/screenshots/mcp-confirm-data-read.png" alt="AI data read request dialog: the client, server, database and SQL, Mask personal-looking columns ticked, Allow once and Deny buttons, denied automatically in 1:54" width="620">
+
 There are no write, kill or settings tools, whatever the level. Literal values in query texts, plans and editor SQL are masked by default. Every tool call is written to `%APPDATA%\SsmsPgExplorer\mcp-audit.log` (client, tool, server, outcome, row count, masked SQL, never result values). The server listens on `127.0.0.1` only, needs a random bearer token, and refuses requests carrying a foreign `Host` or `Origin` header.
 
 **Connecting a client.** The options page has **Copy for Claude Desktop / Claude Code / VS Code** buttons. They configure `PgExplorerMcp.exe`, a small bridge SSMS keeps in `%LOCALAPPDATA%\SsmsPgExplorer`. The bridge reads the token itself, so no secret goes into the client's configuration. **Copy URL and token** is there for clients that connect over HTTP.
+
+<img src="docs/screenshots/mcp-options.png" alt="Tools > Options > PostgreSQL Explorer > MCP: Enable the MCP server, port, status Running on http://127.0.0.1:47391/mcp, Allow data reads, Ask me to confirm, grant length, rows per query, Mask personal-looking columns" width="620">
 
 **Limits.** These settings control what the AI client can ask for. They don't stop other programs running as you, and `READ ONLY` doesn't stop a function that writes through `dblink` or a foreign server. Use a login that can only read what the assistant may see. Results you allow are sent to the client and its AI provider.
 

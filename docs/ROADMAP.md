@@ -18,11 +18,11 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 - **Plans in multi-server windows** and **plan comparison** (from the CLAUDE.md ideas list).
 - **Bulk registration from Secrets Manager** (from the CLAUDE.md ideas list).
 - **`.editorconfig` support** for Format SQL (from the CLAUDE.md ideas list).
-- **Built-in MCP server** (localhost only, off by default, opt-in per server, read-only): lets an AI assistant (Claude Code, Copilot, ...) list registered servers, read the current plan, run EXPLAIN and read-only queries, and call the Advisor. No AI provider or API key inside the extension.
 - More Advisor checks: HypoPG "what if" indexes, bloat estimates, plan-level index suggestions.
 
 ## Done
 
+- **0.14.1**: MCP options page no longer shows a stray strip over its text in the Options dialog; MCP screenshots in the README; Extension Manager description lists Copy for AI, the Advisor and the MCP server.
 - **0.14.0**: **MCP server** for AI assistants (Claude Desktop, Claude Code, VS Code): opt-in per server, Metadata only (catalog, plans, Advisor, server health and performance, sessions, locks, top queries, waits) or Data read (read-only queries confirmed one by one in SSMS, time-limited grants, row cap, personal-column masking). stdio bridge, audit log, no write tools.
 - **0.12.0**: **Copy for AI** in the plan view: the plan, its tables' definitions, indexes and value-free statistics, and the settings, as Markdown. Literal values masked by default; host names, passwords and sample values never copied.
 - **0.11.0**: **Advisor** (Database > Advisor): read-only checks for indexes (invalid, duplicate, overlapping, unused, foreign keys without an index, large tables read by sequential scans), maintenance (wraparound, autovacuum off or not keeping up, missing statistics, long transactions, inactive slots, old prepared transactions), configuration, schema (no primary key, sequences near their limit) and workload (`pg_stat_statements`, temp files, cache hit, deadlocks). Each finding has a suggested fix that opens in a query window. Integrates SmartPostgres **Box of Tricks** (`check_indexes()`, MIT): runs it when installed, suggests and installs it when not. **Copy for AI** puts the findings on the clipboard as Markdown.

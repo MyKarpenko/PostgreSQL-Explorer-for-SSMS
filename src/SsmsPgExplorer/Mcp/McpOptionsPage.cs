@@ -154,27 +154,58 @@ namespace SsmsPgExplorer.Mcp
             };
             McpHost.StatusChanged += OnStatus;
             Disposed += (s, e) => McpHost.StatusChanged -= OnStatus;
-            VisibleChanged += (s, e) => { if (Visible && IsHandleCreated) BeginInvoke((Action)RaisePageHost); };
-            HandleCreated += (s, e) => BeginInvoke((Action)RaisePageHost);
+            VisibleChanged += (s, e) => { if (Visible && IsHandleCreated) FixDialogOverlap(); };
+            HandleCreated += (s, e) => FixDialogOverlap();
         }
 
         [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
+        [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
 
-        // The legacy Options dialog keeps a scroll bar of its own (left over for property-grid pages) above the page
-        // area; a custom page sits below it in z-order and shows it as a stray strip over the text. Raise the window
-        // that hosts this page to the top of the dialog's children. Only z-order changes; nothing is hidden or moved.
+        // The legacy Options dialog keeps a scroll bar of its own (left over for property-grid pages) over the page
+        // area. Neither it nor the page host clips siblings, so whichever paints last wins, and the scroll bar shows
+        // as a stray strip over this page's text. Raise the page host, make overlapping dialog scroll bars clip
+        // siblings (a painting flag only: nothing is hidden, moved or resized), and repaint. Run again once the
+        // dialog has finished showing, because it paints its own children after this page.
+        private void FixDialogOverlap()
+        {
+            BeginInvoke((Action)RaisePageHost);
+            var t = new Timer { Interval = 400 };
+            t.Tick += (s, e) => { t.Stop(); t.Dispose(); RaisePageHost(); };
+            t.Start();
+        }
+
         private void RaisePageHost()
         {
             try
             {
                 if (IsDisposed || !IsHandleCreated) return;
                 var dialog = GetAncestor(Handle, 2 /* GA_ROOT */);
-                var h = Handle;
-                for (var p = GetParent(h); p != IntPtr.Zero && p != dialog; p = GetParent(h)) h = p;
-                if (dialog != IntPtr.Zero && h != Handle && GetParent(h) == dialog)
-                    SetWindowPos(h, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE|NOMOVE|NOACTIVATE */);
+                var host = Handle;
+                for (var p = GetParent(host); p != IntPtr.Zero && p != dialog; p = GetParent(host)) host = p;
+                if (dialog == IntPtr.Zero || host == Handle || GetParent(host) != dialog) return;
+
+                SetWindowPos(host, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE|NOMOVE|NOACTIVATE */);
+                GetWindowRect(host, out var hr);
+                var name = new System.Text.StringBuilder(32);
+                for (var c = GetWindow(dialog, 5 /* GW_CHILD */); c != IntPtr.Zero; c = GetWindow(c, 2 /* GW_HWNDNEXT */))
+                {
+                    if (c == host) continue;
+                    name.Clear(); GetClassName(c, name, name.Capacity);
+                    if (name.ToString() != "ScrollBar") continue;
+                    GetWindowRect(c, out var r);
+                    if (r.Right <= hr.Left || r.Left >= hr.Right || r.Bottom <= hr.Top || r.Top >= hr.Bottom) continue;
+                    var style = GetWindowLong(c, -16 /* GWL_STYLE */);
+                    if ((style & 0x04000000 /* WS_CLIPSIBLINGS */) == 0) SetWindowLong(c, -16, style | 0x04000000);
+                }
+                RedrawWindow(host, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100 /* INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW */);
             }
             catch (Exception) { }
         }
