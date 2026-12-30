@@ -5,6 +5,8 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Threading;
 using SsmsPgExplorer.UI;
 
 namespace SsmsPgExplorer.Plans
@@ -25,14 +27,17 @@ namespace SsmsPgExplorer.Plans
         private readonly TextBox _json = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
         private List<StatementPlan> _plans = new List<StatementPlan>();
         private Button _togglePropsButton;
+        private Model.ServerRegistration _server;
+        private string _database;
+        private bool _copying;
 
         private static string Pev2PathFile => Path.Combine(Model.ServerStore.Folder, "pev2-path.txt");
 
         public PlanView()
         {
-            var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 7, Padding = new Padding(4, 4, 4, 0) };
+            var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 9, Padding = new Padding(4, 4, 4, 0) };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (var i = 0; i < 6; i++) top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (var i = 0; i < 8; i++) top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Button B(string text, string tip, EventHandler click)
             {
                 var b = new Button { Text = text, AutoSize = true, Margin = new Padding(3, 0, 0, 0) };
@@ -47,6 +52,16 @@ namespace SsmsPgExplorer.Plans
             top.Controls.Add(B("100%", "Actual size", (s, e) => _graph.Zoom = 1f), 4, 0);
             top.Controls.Add(B("Copy JSON", "Copy this statement's EXPLAIN JSON", (s, e) => CopyJson()), 5, 0);
             top.Controls.Add(B("Open in PEV2...", "Open in a local pev2.html (runs in your browser; nothing is uploaded)", (s, e) => OpenInPev2()), 6, 0);
+            var aiMenu = new ContextMenuStrip();
+            aiMenu.Items.Add("Copy for AI (literal values masked)", null, (s, e) => CopyForAi(maskLiterals: true));
+            aiMenu.Items.Add("Copy for AI (keep literal values)", null, (s, e) => CopyForAi(maskLiterals: false));
+            Button ai = null;
+            ai = B("Copy for AI \u25BE",
+                "Copy this statement's plan, table definitions, indexes, row counts and settings as Markdown for an AI assistant or a ticket.\r\n" +
+                "Never copied: server, host and user names, passwords, sample column values.\r\n" +
+                "Masked by default: literal values in the query and the plan (and comments).",
+                (s, e) => aiMenu.Show(ai, new Point(0, ai.Height)));
+            top.Controls.Add(ai, 7, 0);
             _statements.SelectedIndexChanged += (s, e) => ShowStatement(_statements.SelectedIndex);
 
             _props.Columns.Add("Property", 170);
@@ -90,9 +105,7 @@ namespace SsmsPgExplorer.Plans
                 split.Panel2Collapsed = !split.Panel2Collapsed;
                 _togglePropsButton.Text = split.Panel2Collapsed ? "Show Properties" : "Hide Properties";
             });
-            top.ColumnCount = 8;
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            top.Controls.Add(_togglePropsButton, 7, 0);
+            top.Controls.Add(_togglePropsButton, 8, 0);
 
             var graphTab = new TabPage("Graph");
             graphTab.Controls.Add(split);
@@ -108,6 +121,13 @@ namespace SsmsPgExplorer.Plans
 
             _graph.NodeSelected += (s, n) => ShowProperties(n);
             Theme.Attach(this);
+        }
+
+        /// <summary>Server and database the plans came from: Copy for AI reads table definitions there.</summary>
+        public void SetSource(Model.ServerRegistration server, string database)
+        {
+            _server = server;
+            _database = database;
         }
 
         public void SetPlans(IList<StatementPlan> plans)
@@ -206,6 +226,39 @@ namespace SsmsPgExplorer.Plans
         }
 
         private StatementPlan Current => _statements.SelectedIndex >= 0 && _statements.SelectedIndex < _plans.Count ? _plans[_statements.SelectedIndex] : null;
+
+        private void CopyForAi(bool maskLiterals)
+        {
+            var p = Current;
+            if (p == null || _copying) return;
+            if (_server == null) { Clipboard.SetText(PlanForAi.ToMarkdown(p, null, _database, maskLiterals)); return; }
+            _copying = true;
+            _summary.Text = "Reading table definitions for Copy for AI...";
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                PlanForAi.Context ctx;
+                try
+                {
+                    using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30)))
+                        ctx = await PlanForAi.LoadAsync(_server, _database, p, cts.Token);
+                }
+                catch (OperationCanceledException) { ctx = new PlanForAi.Context { Error = "timed out after 30 seconds" }; }
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                _copying = false;
+                if (IsDisposed) return;
+                var md = PlanForAi.ToMarkdown(p, ctx, _database, maskLiterals);
+                Clipboard.SetText(md);
+                var tables = ctx.Tables.Count;
+                ShowStatement(_statements.SelectedIndex);
+                MessageBox.Show(this,
+                    $"Copied query {p.Index}'s plan" + (tables > 0 ? $" with {tables} table definition(s)" : "") + " as Markdown." +
+                    (ctx.Error != null ? "\r\n\r\nTable definitions could not be read: " + ctx.Error : "") +
+                    "\r\n\r\nNot copied: server, host and user names, passwords, sample column values." +
+                    (maskLiterals ? "\r\nMasked: literal values in the query and the plan, and comments." : "\r\nLiteral values in the query and the plan are included as typed.") +
+                    "\r\nTable, column and index names are included.",
+                    "Copy for AI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }).FileAndForget("SsmsPgExplorer/PlanCopyForAi");
+        }
 
         private void CopyJson()
         {

@@ -105,6 +105,8 @@ Both draw a graphical plan with:
 
 Properties, Text and JSON views are also there, and *Open in PEV2* is available too.
 
+**Copy for AI** copies the selected statement's plan, its tables' definitions, indexes and statistics, and the settings that shape plans as Markdown, to paste into an AI assistant or a ticket. Server, host and user names, passwords and sample column values are never copied; literal values in the query and the plan are masked unless you pick *keep literal values*.
+
 ![Actual execution plan](screenshots/tour/10-actual-plan.png)
 
 ![Estimated execution plan](screenshots/estimated-plan.png)

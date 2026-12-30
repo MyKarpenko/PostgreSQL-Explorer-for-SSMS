@@ -645,6 +645,7 @@ namespace SsmsPgExplorer.Query
                 _execute.Enabled = true;
                 _estimatedPlan.Enabled = true;
                 _cancel.Enabled = false;
+                _planView.SetSource(server, db);
                 ShowPlans(plans, messages, actual, DateTime.Now - start);
             }).FileAndForget("SsmsPgExplorer/Plan");
         }

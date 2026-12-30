@@ -19,11 +19,11 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 - **Bulk registration from Secrets Manager** (from the CLAUDE.md ideas list).
 - **`.editorconfig` support** for Format SQL (from the CLAUDE.md ideas list).
 - **Built-in MCP server** (localhost only, off by default, opt-in per server, read-only): lets an AI assistant (Claude Code, Copilot, ...) list registered servers, read the current plan, run EXPLAIN and read-only queries, and call the Advisor. No AI provider or API key inside the extension.
-- **Copy for AI in the plan view**: plan, table definitions and statistics as Markdown.
 - More Advisor checks: HypoPG "what if" indexes, bloat estimates, plan-level index suggestions.
 
 ## Done
 
+- **0.12.0**: **Copy for AI** in the plan view: the plan, its tables' definitions, indexes and value-free statistics, and the settings, as Markdown. Literal values masked by default; host names, passwords and sample values never copied.
 - **0.11.0**: **Advisor** (Database > Advisor): read-only checks for indexes (invalid, duplicate, overlapping, unused, foreign keys without an index, large tables read by sequential scans), maintenance (wraparound, autovacuum off or not keeping up, missing statistics, long transactions, inactive slots, old prepared transactions), configuration, schema (no primary key, sequences near their limit) and workload (`pg_stat_statements`, temp files, cache hit, deadlocks). Each finding has a suggested fix that opens in a query window. Integrates SmartPostgres **Box of Tricks** (`check_indexes()`, MIT): runs it when installed, suggests and installs it when not. **Copy for AI** puts the findings on the clipboard as Markdown.
 - **0.10.1**: Extension icon; every release is published to the SSMS Gallery.
 - **0.10.0**: Server Log viewer (self-hosted through `pg_ls_logdir` / `pg_read_binary_file`; RDS / Aurora through the AWS CLI, not yet tested on a real instance). Logical replication in Object Explorer: replication slots, publications, subscriptions, Replication Status, and Script as for all three. Labels that wrap no longer cut off text (Locks, Resource Waits, Top Queries, Query History, dialogs).
