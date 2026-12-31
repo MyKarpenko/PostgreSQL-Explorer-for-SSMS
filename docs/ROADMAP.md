@@ -22,6 +22,7 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 
 ## Done
 
+- **0.14.2**: built with the VS 2026 SDK build tools (Microsoft.VSSDK.BuildTools 18.13), which the Visual Studio Marketplace requires for SSMS 22 extensions. No feature changes.
 - **0.14.1**: MCP options page no longer shows a stray strip over its text in the Options dialog; MCP screenshots in the README; Extension Manager description lists Copy for AI, the Advisor and the MCP server.
 - **0.14.0**: **MCP server** for AI assistants (Claude Desktop, Claude Code, VS Code): opt-in per server, Metadata only (catalog, plans, Advisor, server health and performance, sessions, locks, top queries, waits) or Data read (read-only queries confirmed one by one in SSMS, time-limited grants, row cap, personal-column masking). stdio bridge, audit log, no write tools.
 - **0.12.0**: **Copy for AI** in the plan view: the plan, its tables' definitions, indexes and value-free statistics, and the settings, as Markdown. Literal values masked by default; host names, passwords and sample values never copied.
