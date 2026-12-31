@@ -4,7 +4,7 @@
 
 An extension for **SQL Server Management Studio 22** that adds PostgreSQL to SSMS. You get Registered Servers, Object Explorer nodes, multi-server queries and an SSMS-style query window for Postgres, without leaving SSMS.
 
-Get it from the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest). It is also listed in Erik Ejlskov Jensen's [SSMS extensions list](https://github.com/ErikEJ/SsmsExtensions).
+Get it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MyKarpenko.PostgreSQLExplorerForSSMS), the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest). It is also listed in Erik Ejlskov Jensen's [SSMS extensions list](https://github.com/ErikEJ/SsmsExtensions).
 
 ![Registered Servers and the registration dialog](docs/screenshots/registered-servers-new-registration.png)
 
@@ -266,9 +266,9 @@ Tokens are cached by the AWS CLI (`~/.aws/sso/cache`). The extension keeps secre
 
 You need SSMS **22.6 or later** (x64 or ARM64).
 
-### From the SSMS Gallery or a release (recommended)
+### From the Marketplace, the SSMS Gallery or a release (recommended)
 
-1. Download `SsmsPgExplorer.vsix` from the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest). Both have the same file; every release is published to the gallery.
+1. Download `SsmsPgExplorer.vsix` from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MyKarpenko.PostgreSQLExplorerForSSMS), the [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/SsmsPgExplorer.7C2E4F19-6B3A-4D8E-A1F0-9E5B3C7D2A64) or the [latest release](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS/releases/latest). All three have the same file; every release is published to the gallery automatically.
 2. Close SSMS.
 3. Double-click the `.vsix`. If it doesn't open, run SSMS's own installer instead (see below).
 4. Start SSMS, then open **Tools > PostgreSQL Registered Servers**.
@@ -333,7 +333,7 @@ The project compiles against `SqlWorkbench.Interfaces.dll`, `ObjectExplorer.dll`
 
 ## Support
 
-PostgreSQL Explorer is free and open source. If you enjoy using it, please give it a ★ on [GitHub](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS). It helps other DBAs find it. If it saves you time, you can also [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
+PostgreSQL Explorer is free and open source. If you enjoy using it, please give it a ★ on [GitHub](https://github.com/MyKarpenko/PostgreSQL-Explorer-for-SSMS) and a ★★★★★ rating on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MyKarpenko.PostgreSQLExplorerForSSMS). It helps other DBAs find it. If it saves you time, you can also [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
 
 Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. See [karpenkodba.com](https://karpenkodba.com) or [message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
 
